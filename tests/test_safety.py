@@ -113,7 +113,7 @@ def test_setup_refuses_mistakes(tmp_path, arg):
 
 
 def test_setup_with_questions(tmp_path):
-    r, d = setup(tmp_path, input="Acme\nxx\nnl\n\n\n\n\n\n\n\n")
+    r, d = setup(tmp_path, input="Acme\nxx\nnl\n\n\n\n\n\n\n\n\n")
     assert r.returncode == 0 and d == {"company": "Acme", "language": "nl"} and "choose from" in r.stdout
     assert setup(tmp_path / "..", input="Acme\n")[0].returncode == 1
 

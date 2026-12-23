@@ -31,11 +31,12 @@ These files hold times, counts, amounts you filled in and project folders. No pr
 
 ## What it sends
 
-Nothing by default. Three settings change that, and all three are off:
+Nothing by default. Four settings change that, and all four are off:
 
 - `cloud`: fetches the list of cloud agents and their hours from the relay **you** host, and tells it which hours are stored here so it can delete them. There is no default address.
 - `claude_cli`: runs `claude agents --json` on your computer.
 - `codex_cloud`: runs `codex cloud list`, which contacts OpenAI with your own login.
+- `iphone_widget`: writes one small file, `status.json`, to the folder of the Scriptable app in your own iCloud Drive, which Apple syncs to your devices. It holds numbers of agents, agent hours of the last seven days and the names of at most six projects that wait for you. Never files, commands, costs or other project names. Switch the names off by tapping the widget. The last file stays there until you delete it.
 
 The hook in `cloud/` sends from a cloud environment to your relay: project name, session number and kind of work. The relay keeps the times worked until the office has fetched them, at most 90 days. See [docs/cloud.md](docs/cloud.md).
 
@@ -50,6 +51,7 @@ The hook in `cloud/` sends from a cloud environment to your relay: project name,
 ## What does not protect you
 
 - Other users or programs on the same computer can open `http://127.0.0.1:8765` while the office runs. Do not use it on a shared machine.
+- Privacy mode does not change the widget on your iPhone. Switch the names off there before you share that screen.
 - Privacy mode hides names and commands. It does not hide how many agents and projects you have, or your company name.
 - The hours overview shows the projects that you tick. Read the PDF before you send it. The CSV from the *Costs and profit* tab and the diary are internal: do not send those.
 - The leak scan cannot recognise a client name that is not in your `.leakwords`.

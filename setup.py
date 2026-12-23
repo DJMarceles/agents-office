@@ -88,6 +88,13 @@ def _categories(text: str) -> dict:
     return out
 
 
+def _yes(text: str) -> bool:
+    text = text.strip().lower()
+    if text not in ("y", "yes", "true", "n", "no", "false", ""):
+        raise ValueError("answer yes or no")
+    return text[:1] in ("y", "t")
+
+
 QUESTIONS = [
     ("company", "Name on the building and on the hours overview", _one),
     ("language", "Language (en or nl)", _language),
@@ -98,10 +105,13 @@ QUESTIONS = [
     ("vat_percent", "VAT or sales tax in percent, 0 = none", _percent),
     ("project_dirs", "Folders with your projects, separated by commas", _folders),
     ("categories", "Categories by words in the project name, optional\n  like  Clients: acme, globex; Internal: tools", _categories),
+    ("iphone_widget", "Widget on your iPhone, needs a Mac with iCloud Drive and the free Scriptable app (yes or no)", _yes),
 ]
 
 
 def shown(value) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
     if isinstance(value, dict):
         return "; ".join(f"{k}: {', '.join(v)}" for k, v in value.items())
     return ", ".join(value) if isinstance(value, list) else str(value)

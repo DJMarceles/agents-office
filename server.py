@@ -28,6 +28,7 @@ from office import __version__, external, i18n, opener  # noqa: E402
 from office.config import load_config  # noqa: E402
 from office.replay import list_sessions, load_parallel, load_replay, load_timeline  # noqa: E402
 from office.state import StateBuilder  # noqa: E402
+from office.widget import Widget  # noqa: E402
 
 WEB = os.path.join(ROOT, "web")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -136,7 +137,8 @@ def make_handler(cfg, builder: StateBuilder):
             qs = parse_qs(url.query)
             try:
                 if path == "/api/health":
-                    return self._json({"ok": True, "version": __version__, "uptime": round(time.time() - started, 1)})
+                    return self._json({"ok": True, "version": __version__, "uptime": round(time.time() - started, 1),
+                                       "widget": builder.widget.status})
                 if path == "/api/ui":
                     return self._json(ui_settings(cfg))
                 if path == "/api/icon":
@@ -268,9 +270,11 @@ def make_server(cfg, port=None, host=None) -> ThreadingHTTPServer:
                          "Use 127.0.0.1. To show the office to someone else, share your screen in privacy mode.")
     i18n.set_language(cfg.get("language"))
     builder = StateBuilder(cfg)
+    builder.widget = Widget(cfg, builder)
     srv = ThreadingHTTPServer((host, cfg.get("port") if port is None else port),
                               make_handler(cfg, builder))
     srv.daemon_threads = True
+    builder.widget.run()                                         # only once we have the port
     return srv
 
 

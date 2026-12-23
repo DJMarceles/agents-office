@@ -18,5 +18,6 @@
   "claude_cli": false,
   "codex_cloud": false,
   "cloud": false,
-  "cloud_file": "data/cloud.json"
+  "cloud_file": "data/cloud.json",
+  "iphone_widget": false
 }

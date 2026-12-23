@@ -1591,7 +1591,7 @@ function updateReplayCounters() {
   if (R.kind === "single") {
     const p = d.participants[0];
     $("counters").innerHTML = chip(`<i class="dot" style="background:#F59E0B"></i>`, d.events.length, tt("events in recording"), "rec") +
-      chip(`<i class="dot" style="background:${p.provider === "claude" ? "#D97757" : "#F97316"}"></i>`, PROV[p.provider], p.provider === "claude" ? "Reviewer" : "Builder") +
+      chip(`<i class="dot" style="background:${p.provider === "claude" ? "#DB6236" : "#2C62D6"}"></i>`, PROV[p.provider], p.provider === "claude" ? "Reviewer" : "Builder") +
       chip(`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21V8l9-5 9 5v13"/></svg>`, esc(p.project), p.branch ? `⎇ ${esc(p.branch)}` : "");
     $("subline").textContent = tt("Real replay · recorded session from local log files");
     return;
@@ -1600,8 +1600,8 @@ function updateReplayCounters() {
   $("counters").innerHTML = chip(`<i class="dot" style="background:#F59E0B"></i>`, d.participants.length, tt("sessions in recording"), "rec") +
     chip(`<i class="dot s-active"></i>`, active, tt("active now"), active ? "hot" : "") +
     chip(`<i class="dot s-waiting"></i>`, waiting, tt("waiting"), waiting ? "warn" : "") +
-    chip(`<i class="dot" style="background:#D97757"></i>`, nc, "Claude") +
-    chip(`<i class="dot" style="background:#F97316"></i>`, nx, "Codex") +
+    chip(`<i class="dot" style="background:#DB6236"></i>`, nc, "Claude") +
+    chip(`<i class="dot" style="background:#2C62D6"></i>`, nx, "Codex") +
     chip(`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21V8l9-5 9 5v13"/></svg>`, d.rooms.length, tn(d.rooms.length, "room", "rooms"));
   $("subline").textContent = tt(R.kind === "parallel" ? "Real replay · all sessions at once" : "Real replay · 7-day timeline");
 }

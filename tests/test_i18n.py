@@ -43,7 +43,7 @@ def first_argument(s, i):
 
 def texts():
     keys = {}
-    for path in glob.glob(ROOT + "/web/*.js") + glob.glob(ROOT + "/web/js/*.js") + glob.glob(ROOT + "/office/*.py") + [ROOT + "/server.py"]:
+    for path in glob.glob(ROOT + "/web/*.js") + glob.glob(ROOT + "/web/js/*.js") + glob.glob(ROOT + "/office/*.py") + [ROOT + "/server.py", ROOT + "/widget/Agents Office.js"]:
         with open(path, encoding="utf-8") as fh:
             s = fh.read()
         found = []

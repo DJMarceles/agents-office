@@ -22,7 +22,7 @@ def get(url):
 
 def test_health(base):
     code, _h, body = get(base + "/api/health")
-    assert code == 200 and json.loads(body)["ok"] is True
+    assert code == 200 and json.loads(body)["ok"] is True and json.loads(body)["widget"] == "off"
 
 
 def test_state(base):

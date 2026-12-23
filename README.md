@@ -44,6 +44,7 @@ Would you rather have your AI agent do this? Give it the text in [docs/install-w
 | **Cloud hours** | With your own relay, work by Claude Code in the cloud gets a line of its own next to the measured hours. Never added up silently. |
 | **Diary** | Every day the office writes hours, models and tokens per project to a CSV file, so you can always look back. |
 | **Time savings** | How long the same work would take by hand, compared with the time you spent yourself. Measured and assumed numbers are kept apart. |
+| **iPhone widget** | One glance on your home screen: do I have to act, or can it wait? Off by default. |
 | **Replay** | Play back recent sessions, one at a time or all at once. |
 | **Privacy mode** | Hides project names, files, branches and commands, for a video or a screen share. |
 
@@ -55,13 +56,34 @@ Would you rather have your AI agent do this? Give it the text in [docs/install-w
 
 The thinking behind it, with what every number does and does not prove, is in **[docs/method.md](docs/method.md)**. Read it before you show a number to a client.
 
+## On your iPhone
+
+![The widget on an iPhone, with invented projects](docs/images/iphone-widget.jpg)
+
+The widget answers one question: do I have to act, or can it wait? You need a Mac with iCloud Drive and the free app [Scriptable](https://apps.apple.com/app/id1405459188).
+
+1. Install Scriptable on your iPhone and open it once. Your iPhone and Mac use the same Apple account, with iCloud Drive on.
+2. Run `python3 setup.py` on your Mac, answer *yes* to the widget question and start the office again. It puts the script and the pictures in the Scriptable folder.
+3. Add a Scriptable widget to your home screen, hold it, choose *Edit Widget* and pick the script *Agents Office*. Small, medium, large and lock screen all work.
+
+Good to know:
+
+- iOS decides when a widget refreshes, usually every 15 to 60 minutes. The widget always shows how old its status is, and gives no verdict when the Mac has been quiet for half an hour.
+- It shows numbers, agent hours of today and the names of projects that **wait for you**. Tap the widget to switch those names off; then they do not leave your Mac any more. The lock screen never shows names.
+- An agent that is done keeps waiting on the widget until you respond, for at most three hours.
+- Stop using it: set `iphone_widget` to `false`, then delete the script and the folder *Agents Office* in Scriptable.
+
+If nothing arrives, look at `widget` in http://127.0.0.1:8765/api/health. `ok` means that the Mac writes the file; `waiting for Scriptable` means that its iCloud folder is not on your Mac yet; `PermissionError` means that macOS wants you to give Terminal access to your files.
+
 ## What is proven and what is not
 
-This is version 0.12; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
+This is version 0.13; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
 
 - live status (working, waiting, idle)
 - hours and time savings
 - tokens, costs and profit
+
+The iPhone widget was made in the author's own office first and used there on one iPhone. The version here, with new pictures and translations, has only been tried in a simulated widget screen.
 
 These have not been tried with real work at all:
 
@@ -77,7 +99,7 @@ Windows is not supported yet.
 
 - The office only listens on your own computer and refuses to start on a network address. Other websites cannot read it either.
 - It never shows prompts, answers or tool output. Commands are shortened, and everything that looks like a key is masked.
-- By default nothing is sent anywhere. Cloud agents are off until you host your own relay: [docs/cloud.md](docs/cloud.md).
+- By default nothing is sent anywhere. Cloud agents are off until you host your own relay: [docs/cloud.md](docs/cloud.md). The iPhone widget is off until you switch it on, and then goes through your own iCloud Drive.
 - The only official copy is `github.com/DJMarceles/agents-office`. Somebody else's copy may have been changed.
 
 What it reads, keeps and sends is listed in [SECURITY.md](SECURITY.md).
@@ -98,6 +120,7 @@ What it reads, keeps and sends is listed in [SECURITY.md](SECURITY.md).
 | `port` | default 8765 |
 | `claude_cli`, `codex_cloud` | also ask the Claude or Codex command line tool for status; off by default |
 | `cloud` | show agents and hours from your own relay; off by default |
+| `iphone_widget` | keep the iPhone widget up to date through your own iCloud Drive; off by default |
 
 **Back up `data/hours/`.** Claude Code deletes its logs after 30 days by default. After that, this folder is the only place where those hours, tokens and project names still exist. Start the office at least once every four weeks, otherwise there will be gaps.
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.0
+
+**New**
+
+- A widget for your iPhone: do I have to act, or can it wait? Small, medium, large and for the lock screen, through the free Scriptable app and your own iCloud Drive. Off by default; `python3 setup.py` asks for it. See [On your iPhone](README.md#on-your-iphone).
+
+**Changed**
+
+- The top bar no longer overlaps in a narrow window. Counters that do not fit disappear, the most important ones stay longest.
+- Codex has its own blue in the replay counters too.
+
+**Update**: `git pull`, start the office again and reload the page. Your settings and `data/` stay as they are.
+
 ## 0.12.0
 
 **New look**

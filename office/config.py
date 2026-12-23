@@ -45,6 +45,8 @@ DEFAULTS = {
     "categories_file": "",
     "hours_dir": "",
     "categories": {},
+    "iphone_widget": False,             # true = keep a small status file for the iPhone widget in your iCloud Drive (macOS)
+    "widget_dir": "~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents/Agents Office",
 }
 
 
@@ -90,7 +92,7 @@ def load_config(path: str | None = None, overrides: dict | None = None) -> dict:
             cfg["port"] = int(os.environ["OFFICE_PORT"])
         except ValueError:
             pass
-    for key in ("claude_projects_dir", "codex_sessions_dir", "bots_file", "cloud_file", "stats_file", "categories_file", "hours_dir", "logo_file"):
+    for key in ("claude_projects_dir", "codex_sessions_dir", "bots_file", "cloud_file", "stats_file", "categories_file", "hours_dir", "logo_file", "widget_dir"):
         if cfg.get(key):
             cfg[key] = _expand(cfg[key])
     for key in ("project_dirs", "ignore_dirs", "bots_dirs"):
