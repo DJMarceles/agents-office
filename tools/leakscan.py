@@ -28,7 +28,7 @@ HOME = re.compile(r"(?:/Users/|/home/|[A-Z]:\\+Users\\+)([A-Za-z0-9._\-]+)")
 HOME_OK = {"you", "me", "user", "name", "example", "runner", "test", "x", "someone"}
 URL = re.compile(r"\b(?:https?|wss?)://(?:[^\s/@\"'`<>]*@)?([A-Za-z0-9.\-]+)")
 HOST_OK = re.compile(
-    r"^(?:localhost|127\.0\.0\.1|(?:.+\.)?example(?:\.(?:com|org|net))?|x|github\.com|docs\.github\.com|www\.python\.org|nodejs\.org|threejs\.org|metr\.org|arxiv\.org"
+    r"^(?:localhost|127\.0\.0\.1|(?:.+\.)?example(?:\.(?:com|org|net))?|x|github\.com|docs\.github\.com|www\.python\.org|nodejs\.org|threejs\.org|(?:platform\.claude|developers\.openai)\.com|metr\.org|arxiv\.org"
     r"|claude\.ai|chatgpt\.com|(?:docs|code)\.claude\.com|docs\.railway\.com|bun\.sh|bun\.com|www\.w3\.org|opensource\.org|git-scm\.com|modelcontextprotocol\.io)$", re.I)
 SESSION = re.compile(r"claude\.ai/(?:code/|chat/|share/|project/)[A-Za-z0-9_/\-?=&]*[0-9A-Za-z]{16,}")
 IMAGE = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico")

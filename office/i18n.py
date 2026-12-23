@@ -35,6 +35,11 @@ def language() -> str:
     return _lang
 
 
+def decimal_comma() -> bool:
+    """Numbers and separators in files follow the language, the way a spreadsheet expects them."""
+    return _lang not in ("en", "he", "hi", "ja", "ko", "th", "zh")
+
+
 def messages() -> dict:
     return _messages
 

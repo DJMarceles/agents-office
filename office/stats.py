@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import threading
 import time
@@ -22,8 +23,10 @@ from datetime import timedelta
 
 from . import gitinfo
 from .config import ignored
+from .costs import CostDesk
 from .events import parse_ts
 from .hours import HourBook, log_id, midnight
+from .usage import UsageBook
 
 SLOT = 300
 KEEP_DAYS = 31
@@ -196,6 +199,8 @@ class Stats:
         self.chosen = load_json(self.parts_path) if self.parts_path else {}
         self.lock = threading.Lock()
         self.book = HourBook(cfg.get("hours_dir") or "", load_json, save_json)
+        self.usage = UsageBook(cfg.get("hours_dir") or "")
+        self.costs = CostDesk(cfg.get("hours_dir") or "", self.book, self.usage, project_id, project_name, load_json, save_json, cfg.get("currency") or "EUR")
         self.ready, self.result = False, None
 
     # ---- categories (clients, internal, ...)
@@ -272,6 +277,7 @@ class Stats:
             if rec and rec["off"] == f["size"]:
                 if rec.get("iv") and (self.book.refill or log_id(f["path"]) not in self.book.logs) and not ignored(self.cfg, rec.get("cwd")):
                     self.book.note(f["path"], f["source"], f["sub"], rec)   # the hours folder was gone: fill it again
+                self.count_usage(f, rec)
                 continue
             try:
                 new = scan_log(f["path"], rec or {})
@@ -282,9 +288,12 @@ class Stats:
                 self.book.note(f["path"], f["source"], f["sub"], new)
             with self.lock:
                 self.files[f["path"]] = new
-        self.book.first_run_done(now, min((f["mtime"] for f in files if f["source"] == "claude" and f["mtime"]), default=None))
+            self.count_usage(f, new)
+        self._try(self.usage.done, now)
+        self.book.first_run_done(now)
         self.book.refill = False
         self.book.save()
+        self._try(self.costs.diary, now)
         low = int(oldest // SLOT)
         with self.lock:
             for p, rec in list(self.files.items()):
@@ -307,6 +316,17 @@ class Stats:
         if self.path:
             with self.lock:
                 save_json(self.path, {"files": self.files, "cloud": self.cloud, "commits": self.commits})
+
+    @staticmethod
+    def _try(step, *args):
+        """A problem with the usage may never stop the hours and the scoreboard."""
+        try:
+            step(*args)
+        except (OSError, sqlite3.Error) as exc:
+            print(f"Usage not updated: {type(exc).__name__}", flush=True)
+
+    def count_usage(self, f: dict, rec: dict):
+        self._try(self.usage.read, f, rec.get("key"))   # also of helper programs: those cost money too
 
     def archived(self) -> list[dict]:
         """Archived Codex sessions: no longer in view, but the hours were worked."""

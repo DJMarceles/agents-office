@@ -47,6 +47,8 @@ class _Log:
         self.kind, self.files, self.rnd, self.n = kind, project[4], rnd, 0
         self.cwd = os.path.join(home, "Projects", project[0])
         self.sid = str(uuid.UUID(int=rnd.getrandbits(128), version=4))
+        self.model = rnd.choices(["claude-opus-5-5", "claude-haiku-5-5"], [4, 1])[0] if kind == "claude" else "gpt-6.2-sol"
+        self.context = rnd.randint(18000, 40000)
         if kind == "claude":
             self.path = os.path.join(home, ".claude", "projects", self.cwd.replace("/", "-"), self.sid + ".jsonl")
         else:
@@ -54,7 +56,7 @@ class _Log:
             self.path = os.path.join(home, ".codex", "sessions", d.strftime("%Y/%m/%d"), f"rollout-{d:%Y-%m-%dT%H-%M-%S}-{self.sid}.jsonl")
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         self.lines: list[str] = []
-        self.last, self.call = t, None
+        self.last, self.call, self.answers = t, None, 0
         if kind == "codex":
             self._add(t, {"type": "session_meta", "payload": {"id": self.sid, "cwd": self.cwd, "source": "cli", "git": {"branch": "main"}}})
 
@@ -62,6 +64,23 @@ class _Log:
         base = {"cwd": self.cwd, "gitBranch": "main", "sessionId": self.sid} if self.kind == "claude" else {}
         self.lines.append(json.dumps({"timestamp": _iso(t), **base, **rec}) + "\n")
         self.last = t
+
+    def _tokens(self) -> tuple:
+        """Invented usage: the context grows with every step and starts again when it is full."""
+        new, out = self.rnd.randint(400, 6000), self.rnd.randint(80, 1500)
+        cached, self.context = self.context, self.context + new + out if self.context < 150000 else self.rnd.randint(18000, 40000)
+        return new, out, cached
+
+    def _claude(self, t: float, stop: str, block: dict):
+        new, out, cached = self._tokens()
+        self.answers += 1
+        self._add(t, {"type": "assistant", "requestId": f"req_{self.answers}", "message": {
+            "id": f"msg_{self.sid[:8]}_{self.answers}", "role": "assistant", "model": self.model, "stop_reason": stop, "content": [block],
+            "usage": {"input_tokens": 3, "output_tokens": out, "cache_read_input_tokens": cached, "cache_creation_input_tokens": new}}})
+
+    def _codex_tokens(self, t: float):
+        new, out, cached = self._tokens()
+        self._add(t, {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": cached + new, "cached_input_tokens": cached, "output_tokens": out}}}})
 
     def flush(self):
         with open(self.path, "a", encoding="utf-8") as fh:
@@ -74,6 +93,7 @@ class _Log:
             self._add(t, {"type": "user", "message": {"role": "user", "content": "(invented task)"}})
         else:
             self._add(t, {"type": "event_msg", "payload": {"type": "task_started"}})
+            self._add(t, {"type": "turn_context", "payload": {"cwd": self.cwd, "model": self.model}})
             self._add(t, {"type": "event_msg", "payload": {"type": "user_message", "message": "(invented task)"}})
 
     def tool(self, t: float):
@@ -84,8 +104,7 @@ class _Log:
         cmd = {"read": f"cat {f}", "test": "npm test" if ".ts" in "".join(self.files) else "pytest -q", "run": "make build"}.get(kind, "")
         if self.kind == "claude":
             name, inp = ("Bash", {"command": cmd}) if kind in ("test", "run") else ("Read" if kind == "read" else "Edit", {"file_path": os.path.join(self.cwd, f)})
-            self._add(t, {"type": "assistant", "message": {"role": "assistant", "model": "claude-sample", "stop_reason": "tool_use",
-                                                           "content": [{"type": "tool_use", "id": self.call, "name": name, "input": inp}]}})
+            self._claude(t, "tool_use", {"type": "tool_use", "id": self.call, "name": name, "input": inp})
         elif kind == "edit":
             self._add(t, {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "apply_patch", "call_id": self.call,
                                                                "input": f"*** Begin Patch\n*** Update File: {f}\n@@\n*** End Patch"}})
@@ -99,12 +118,14 @@ class _Log:
             self._add(t, {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": self.call, "content": text, "is_error": not ok and self.testing}]}})
         else:
             self._add(t, {"type": "response_item", "payload": {"type": "function_call_output", "call_id": self.call, "output": text}})
+            self._codex_tokens(t)
         self.call = None
 
     def answer(self, t: float):
         if self.kind == "claude":
-            self._add(t, {"type": "assistant", "message": {"role": "assistant", "model": "claude-sample", "stop_reason": "end_turn", "content": [{"type": "text", "text": "(invented answer)"}]}})
+            self._claude(t, "end_turn", {"type": "text", "text": "(invented answer)"})
         else:
+            self._codex_tokens(t)
             self._add(t, {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "(invented answer)"}]}})
             self._add(t, {"type": "event_msg", "payload": {"type": "task_complete"}})
 
@@ -136,7 +157,9 @@ class Sample:
         self._history()
         self._today()
         data = os.path.join(self.home, "data")
-        os.makedirs(data)
+        os.makedirs(os.path.join(data, "hours"))
+        with open(os.path.join(data, "hours", "own-prices.json"), "w", encoding="utf-8") as fh:    # invented subscriptions
+            json.dump({"prices": [], "months": {time.strftime("%Y-%m", time.localtime(time.time() - 40 * 86400)): {"claude": 100, "codex": 50}}}, fh)
         self.cfg = {**DEFAULTS, "company": "Example Studio", "sample": True, "stats": True, "claude_projects_dir": os.path.join(self.home, ".claude/projects"),
                     "codex_sessions_dir": os.path.join(self.home, ".codex/sessions"), "project_dirs": [os.path.join(self.home, "Projects")], "ignore_dirs": [],
                     "bots_file": "", "cloud": True, "cloud_file": "sample", "stats_file": os.path.join(data, "scoreboard.json"),

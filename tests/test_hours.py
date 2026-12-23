@@ -89,7 +89,7 @@ def test_hours_stay_when_the_log_is_deleted_or_shortened(world):
     s = make()
     assert ask(s)[1] == {"client-a": 10, "client-b": 15}
     assert ask(make())[1] == {"client-a": 10, "client-b": 15}      # another restart: nothing double
-    saved = "".join(open(os.path.join(cfg["hours_dir"], n)).read() for n in os.listdir(cfg["hours_dir"]))
+    saved = "".join(open(os.path.join(cfg["hours_dir"], n)).read() for n in os.listdir(cfg["hours_dir"]) if n.endswith(".json"))
     assert "SECRET" not in saved
 
 
@@ -167,3 +167,9 @@ def test_amounts_and_csv(comma):
     name, other = "\"'=HYPERLINK(\"\"x\"\")\"", '"B;v,w"'
     want = [f"{name};100;1,67;10;0,17;158,34", f"{other};20;0,33", "Total;120;2,00"] if comma else [f"{name},100,1.67,10,0.17,158.34", f"{other},20,0.33", "Total,120,2.00"]
     assert all(w in d["c"] for w in want), d["c"]
+
+
+def test_old_logs_do_not_prove_that_nothing_was_deleted(world):
+    _, claude, make, _, _ = world
+    claude("a", [(-60 * 86400, "typed"), (-60 * 86400 + 60, "done")])
+    assert make().book.meta["since"] == {"claude": (dt.date.today() - dt.timedelta(29)).isoformat()}

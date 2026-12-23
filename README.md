@@ -1,8 +1,8 @@
 # Agents Office
 
-**See what your AI agents are really doing, how many hours they put into each project, and what that saves you.**
+**See what your AI agents are really doing, how many hours and tokens they put into each project, and whether your rate covers that.**
 
-Agents Office reads the log files that Claude Code and Codex already keep on your computer and turns them into a small 3D office. Every agent sits in the room of its project. From the same logs it makes an hours overview per client and a time-savings estimate that shows its own assumptions.
+Agents Office reads the log files that Claude Code and Codex already keep on your computer and turns them into a small 3D office. Every agent sits in the room of its project. From the same logs it makes an hours overview per client, shows what the tokens cost, and gives a time-savings estimate that shows its own assumptions.
 
 ![The office with invented sample projects](docs/images/office.jpg)
 
@@ -36,11 +36,15 @@ Would you rather have your AI agent do this? Give it the text in [docs/install-w
 |---|---|
 | **Live overview** | Who is working, who is waiting for you and who is idle, per project. Click an agent for the evidence: log file, process, last steps. |
 | **Hours per client** | Tick projects, pick a period, fill in a rate. Save as PDF or CSV. |
+| **Costs and profit** | Tokens per model, what they are worth at the official price of that day, and the lowest rate per agent hour that still leaves your margin. For your eyes only: amounts never end up in the client document. |
+| **Diary** | Every day the office writes hours, models and tokens per project to a CSV file, so you can always look back. |
 | **Time savings** | How long the same work would take by hand, compared with the time you spent yourself. Measured and assumed numbers are kept apart. |
 | **Replay** | Play back recent sessions, one at a time or all at once. |
 | **Privacy mode** | Hides project names, files, branches and commands, for a video or a screen share. |
 
 ![Hours overview for a client](docs/images/hours.jpg)
+
+![Costs and profit, with invented amounts](docs/images/costs.jpg)
 
 ![Company overview with time savings](docs/images/scoreboard.jpg)
 
@@ -48,14 +52,15 @@ The thinking behind it, with what every number does and does not prove, is in **
 
 ## What is proven and what is not
 
-This is version 0.9. The automated tests and the sample data work. These parts are **experimental**, because they have not yet been checked against a wide range of real logs:
+This is version 0.10. The automated tests and the sample data work. These parts are **experimental**, because they have not yet been checked against a wide range of real logs:
 
 - live status (working, waiting, idle)
 - hours and time savings
+- tokens, costs and profit
 - the buttons that open a window or session (macOS only)
 - cloud agents and bots
 
-Check a day you remember well before you rely on the hours. The log formats of Claude Code and Codex are not a fixed standard; an update of those tools can break something here.
+Check a day you remember well before you rely on the hours, and compare the tokens with the usage page of your provider. The log formats of Claude Code and Codex are not a fixed standard; an update of those tools can break something here.
 
 Windows is not supported yet.
 
@@ -75,14 +80,20 @@ What it reads, keeps and sends is listed in [SECURITY.md](SECURITY.md).
 |---|---|
 | `company`, `accent`, `logo_file` | your name, colour and logo on the building and the hours overview |
 | `language` | `en` or `nl`; a new language is one file in `web/locales/` |
-| `timezone`, `currency`, `vat_percent` | for times and amounts |
+| `timezone`, `currency`, `vat_percent` | for times and amounts; exchange rates are built in for EUR and USD, for other currencies you fill in the rate yourself |
 | `project_dirs` | folders with your git projects |
 | `categories` | groups by words in the project name, such as `{"Clients": ["acme"]}` |
 | `port` | default 8765 |
 | `claude_cli`, `codex_cloud` | also ask the Claude or Codex command line tool for status; off by default |
 | `cloud` | show agents from your own relay; off by default |
 
-**Back up `data/hours/`.** Claude Code deletes its logs after 30 days by default. After that, this folder is the only place where those hours still exist.
+**Back up `data/hours/`.** Claude Code deletes its logs after 30 days by default. After that, this folder is the only place where those hours and tokens still exist. Start the office at least once every four weeks, otherwise there will be gaps.
+
+## Tokens, prices and the diary
+
+- Open the hours overview and choose **Costs and profit**. Fill in your rate, the margin you want and what you really pay per month.
+- The price list is in [`office/prices.py`](office/prices.py) and was checked on 23 December 2026. Prices change. What you fill in on the page goes first, has a start date and survives an update. A price that is not known shows as *unknown*, never as zero.
+- The diary is in `data/hours/diary/`: `diary-2026-12.csv` per day and project, `models-2026-12.csv` per model as well. These are copies to read; if you edit one, the office writes over it. The source is `data/hours/usage.db`.
 
 ## Contributing
 

@@ -33,7 +33,7 @@ from office.state import StateBuilder  # noqa: E402
 WEB = os.path.join(ROOT, "web")
 LOCALE = {"en": "en-GB", "nl": "nl-NL"}
 LOGO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml"}
-MAX_BODY = {"/api/hours": 20000}
+MAX_BODY = {"/api/hours": 20000, "/api/costs": 20000, "/api/prices": 200000}
 
 
 def is_loopback(host: str | None) -> bool:
@@ -191,7 +191,10 @@ def make_handler(cfg, builder: StateBuilder):
                     return self._json({"ok": False, "text": str(exc)})
             if self.path == "/api/connections":   # secret links per bot: only for the office itself, never in /api/state
                 return self._json({"bots": external.bot_links(cfg) if cfg.get("cloud") else []})
-            if self.path == "/api/hours" and builder.stats and isinstance(body, dict):
+            if self.path == "/api/prices" and builder.stats and isinstance(body, dict):   # empty = ask, filled = save
+                ok = not body or builder.stats.costs.save_settings(body)
+                return self._json({"ok": ok, **builder.stats.costs.settings()}, 200 if ok else 400)
+            if self.path in ("/api/hours", "/api/costs") and builder.stats and isinstance(body, dict):
                 try:
                     first, last = (date.fromisoformat(str(body.get(k))) for k in ("from", "to"))
                 except ValueError:
@@ -199,7 +202,8 @@ def make_handler(cfg, builder: StateBuilder):
                 if not 0 <= (last - first).days <= 1100:
                     return self._json({"error": i18n.t("Choose a period of at most three years")}, 400)
                 picked = body.get("projects")
-                return self._json(builder.stats.hours(first, last, {str(p) for p in picked} if isinstance(picked, list) else set()))
+                picked = {str(p) for p in picked} if isinstance(picked, list) else set()
+                return self._json((builder.stats.hours if self.path == "/api/hours" else builder.stats.costs.report)(first, last, picked))
             if self.path not in ("/api/category", "/api/option") or not builder.stats or not isinstance(body, dict):
                 return self._json({"error": "unknown endpoint"}, 404)
             ok = builder.stats.set_option(str(body.get("name")), body.get("value")) if self.path == "/api/option" else builder.stats.choose(str(body.get("project")), str(body.get("category")))

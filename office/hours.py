@@ -115,8 +115,8 @@ class HourBook:
         for m, data in files.items():
             self._save(os.path.join(self.folder, m + ".json"), data)
 
-    def first_run_done(self, now: float, oldest_claude: float | None):
-        """Remembers from when the count is complete; before that, logs may already have been deleted."""
+    def first_run_done(self, now: float):
+        """Remembers from when the count is certainly complete; before that Claude Code may have deleted logs, even if a few are still there."""
         if self.meta.get("since"):
             return
         since = {}
@@ -124,7 +124,7 @@ class HourBook:
             starts = [e["iv"][0][0] / 1000 for e in self.logs.values() if e["s"] == s and e["iv"]]
             if starts:
                 since[s] = min(starts)
-        if "claude" in since and (oldest_claude is None or oldest_claude > now - CLAUDE_KEEPS - 5 * 86400):
+        if "claude" in since:
             since["claude"] = max(since["claude"], now - CLAUDE_KEEPS + 86400)
         self.meta = {"since": {s: time.strftime("%Y-%m-%d", time.localtime(t)) for s, t in since.items()}}
         if self.folder:

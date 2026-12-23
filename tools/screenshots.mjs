@@ -27,7 +27,7 @@ try {
   const settle = async (page, ms = 1200) => { await page.waitForFunction(() => !window.__office.busy); await page.waitForTimeout(ms); };
 
   const flat = async () => {
-    if (!want("hours")) return;
+    if (!want("hours") && !want("costs")) return;
     const page = await open("/hours.html");
     await page.waitForSelector("#list input");
     await page.evaluate(() => [...document.querySelectorAll("#presets button")].at(2).click());
@@ -36,9 +36,15 @@ try {
     await page.fill("#rate", "40"); await page.fill("#client", "Harbour & Co");
     await page.waitForTimeout(500);
     await shot(page, "hours");
+    if (want("costs")) {
+      await page.click("[data-tab=costs]");
+      await page.waitForSelector(".wide tfoot");
+      await page.waitForTimeout(500);
+      await shot(page, "costs");
+    }
   };
   const office = async () => {
-    if (only === "hours") return;
+    if (["hours", "costs"].includes(only)) return;
     const page = await open("/?hour=14");
     await page.waitForFunction(() => window.__office?.office && window.__office.agents.size > 0);
     await page.waitForFunction(() => window.__office.office.floors.every((f) => Math.abs(f.cur.vis - 1) < 0.01));

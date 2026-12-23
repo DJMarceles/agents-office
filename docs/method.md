@@ -1,6 +1,6 @@
-# The method: overview, hours, savings, decision
+# The method: overview, hours, costs, savings, decision
 
-If you run several AI agents at the same time, you lose sight of three things: who is doing what, how much time goes where, and whether it pays off. This method answers them in that order. Each step uses the one before it, so do not start with the savings.
+If you run several AI agents at the same time, you lose sight of four things: who is doing what, how much time goes where, what it costs, and whether it pays off. This method answers them in that order. Each step uses the one before it, so do not start with the savings.
 
 ## 1. Overview: what is happening now?
 
@@ -33,7 +33,28 @@ The scoreboard counts in blocks of 5 minutes and comes out higher. Use it for yo
 
 **What to do with it.** Agree with your client beforehand what an agent hour is. It is machine time, not your time. If you charge for it without explaining that, you will get a question you cannot answer.
 
-## 3. Savings: what would it have cost by hand?
+## 3. Costs: is your rate high enough?
+
+An agent hour is not free, and the costs per hour differ a lot per model and per project. The office puts two amounts side by side:
+
+| Number | Kind | How |
+|---|---|---|
+| Tokens per model | measured | from the logs; an answer that is in two logs counts once |
+| API value | calculated | tokens × the official price on that day, converted with the average exchange rate of that month |
+| Actually paid | you fill it in | your subscriptions and API costs per month, divided over **all** your projects by API value |
+| Agent hours per model | estimate | the hours of a day, divided by the number of answers per model |
+| Minimum rate | calculated | API value per agent hour ÷ (1 − the margin you want) |
+| Profit | calculated | revenue − actually paid − the cost price of your guidance, if you fill that in |
+
+**Why the minimum rate is based on API value and not on your subscription.** A subscription can be far cheaper than the API. That is your advantage, not a fixed fact: limits and prices change, and with more work you may need the API after all. A rate that only works with today's subscription is a rate that you cannot keep.
+
+**What is not in it.** Your own time (unless you fill it in), tax, fixed costs, cloud agents and separate bots. A rate above the minimum covers the tokens; that does not make it a good price.
+
+**With the client.** Models and numbers of tokens can be shown in the client document. Amounts, margin and profit cannot. That is deliberate: agree on a price for the result or the hour, not on your purchasing costs.
+
+**Unknown is never zero.** If a price is missing, the office says so and calls the total incomplete.
+
+## 4. Savings: what would it have cost by hand?
 
 Here the measuring stops and the assumptions start. The office keeps them apart:
 
@@ -67,14 +88,14 @@ Your work is not theirs. Take five finished tasks. Before you look at the logs, 
 - Work you would never have done by hand is not a saving. It may be a gain, but a different one.
 - Reviewing elsewhere starts at 0. If you test a lot outside the chat, the savings look too good until you fill that in.
 
-## 4. Decision: what do you change?
+## 5. Decision: what do you change?
 
 Once a week, ten minutes:
 
 1. **Waiting.** Which project waited for you most? Give that agent more room to decide, or a sharper assignment.
 2. **Hours against value.** Which project took many agent hours and delivered little? Stop it, split it or rewrite the assignment.
 3. **Your own time.** Is your steering time per agent hour going down? If not, you are adding agents and not leverage.
-4. **Price.** Does what you charge still match the hours and what the client gets?
+4. **Price.** Is your rate still above the minimum, and does it match what the client gets?
 
 ## How to talk about the numbers
 

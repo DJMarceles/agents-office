@@ -10,7 +10,8 @@
 <body>
 <aside class="side" id="side">
   <h1>Hours overview</h1>
-  <p class="hint">Tick the projects. Only those end up in the document.</p>
+  <div class="tabs" role="tablist"><button role="tab" data-tab="client">For the client</button><button role="tab" data-tab="costs"><span>Costs and profit</span><small>only for me</small></button></div>
+  <p class="hint" id="intro"></p>
 
   <h2>Period</h2>
   <div class="seg" id="presets"></div>
@@ -20,17 +21,27 @@
   <input type="search" id="find" placeholder="Find a project" aria-label="Find a project">
   <div class="list" id="list"></div>
 
-  <h2>Costs</h2>
+  <h2>Rate</h2>
   <label class="row"><span>Rate per agent hour</span> <span class="eur"><span class="cur"></span> <input id="rate" inputmode="decimal" placeholder="0"></span></label>
   <label class="row"><span><input type="checkbox" id="own"> <span>Include my guidance</span></span></label>
   <label class="row" id="ownRow"><span>Rate per hour of guidance</span> <span class="eur"><span class="cur"></span> <input id="ownRate" inputmode="decimal" placeholder="0"></span></label>
-  <label class="row" id="vatRow"><span><input type="checkbox" id="vat"> <span id="vatText"></span></span></label>
+  <label class="row client" id="vatRow"><span><input type="checkbox" id="vat"> <span id="vatText"></span></span></label>
 
+  <div class="cost">
+    <label class="row" id="ownCostRow"><span>What an hour of guidance costs me</span> <span class="eur"><span class="cur"></span> <input id="ownCost" inputmode="decimal" placeholder="0"></span></label>
+    <label class="row"><span>Margin I want to make</span> <span class="eur"><input id="margin" inputmode="numeric" placeholder="50"> %</span></label>
+    <label class="row"><span>Model</span> <select id="model"></select></label>
+    <div class="acts"><button class="main" id="costCsv">Internal CSV for Excel</button></div>
+  </div>
+
+  <div class="client">
   <h2>Document</h2>
   <label><span>Client</span> <input id="client" placeholder="Name of the client" autocomplete="off"></label>
   <label><span>By</span> <input id="sender" autocomplete="off"></label>
   <label class="row"><span><input type="checkbox" id="daily"> <span>Breakdown per day</span></span></label>
+  <label class="row"><span><input type="checkbox" id="tokens"> <span>Show models and tokens (without costs)</span></span></label>
   <div class="acts"><button class="main" id="pdf">Save as PDF</button><button id="csv">CSV for Excel</button></div>
+  </div>
   <p class="hint" id="warn"></p>
 </aside>
 <main id="doc" class="doc" aria-live="polite"></main>
