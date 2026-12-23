@@ -1,0 +1,103 @@
+# Agents Office
+
+**See what your AI agents are really doing, how many hours they put into each project, and what that saves you.**
+
+Agents Office reads the log files that Claude Code and Codex already keep on your computer and turns them into a small 3D office. Every agent sits in the room of its project. From the same logs it makes an hours overview per client and a time-savings estimate that shows its own assumptions.
+
+![The office with invented sample projects](docs/images/office.jpg)
+
+Everything runs on your own computer. No account, no cloud, no packages to install.
+
+## Try it in one minute
+
+You need Python 3.9 or newer and a recent browser, on macOS or Linux.
+
+```bash
+git clone https://github.com/DJMarceles/agents-office.git
+cd agents-office
+python3 server.py --demo
+```
+
+Open http://127.0.0.1:8765. All projects you see are invented; your own logs are not read. Stop with Ctrl+C.
+
+## Use it with your own agents
+
+```bash
+./start.command
+```
+
+On a Mac you can also double-click `start.command`. The first time it asks for your company name, language, colour, currency and project folders. The answers go into `office.local.json`, which stays out of git. Change them later with `python3 setup.py`.
+
+Would you rather have your AI agent do this? Give it the text in [docs/install-with-an-agent.md](docs/install-with-an-agent.md).
+
+## What you get
+
+| | |
+|---|---|
+| **Live overview** | Who is working, who is waiting for you and who is idle, per project. Click an agent for the evidence: log file, process, last steps. |
+| **Hours per client** | Tick projects, pick a period, fill in a rate. Save as PDF or CSV. |
+| **Time savings** | How long the same work would take by hand, compared with the time you spent yourself. Measured and assumed numbers are kept apart. |
+| **Replay** | Play back recent sessions, one at a time or all at once. |
+| **Privacy mode** | Hides project names, files, branches and commands, for a video or a screen share. |
+
+![Hours overview for a client](docs/images/hours.jpg)
+
+![Company overview with time savings](docs/images/scoreboard.jpg)
+
+The thinking behind it, with what every number does and does not prove, is in **[docs/method.md](docs/method.md)**. Read it before you show a number to a client.
+
+## What is proven and what is not
+
+This is version 0.9. The automated tests and the sample data work. These parts are **experimental**, because they have not yet been checked against a wide range of real logs:
+
+- live status (working, waiting, idle)
+- hours and time savings
+- the buttons that open a window or session (macOS only)
+- cloud agents and bots
+
+Check a day you remember well before you rely on the hours. The log formats of Claude Code and Codex are not a fixed standard; an update of those tools can break something here.
+
+Windows is not supported yet.
+
+## Privacy and safety
+
+- The office only listens on your own computer and refuses to start on a network address. Other websites cannot read it either.
+- It never shows prompts, answers or tool output. Commands are shortened, and everything that looks like a key is masked.
+- By default nothing is sent anywhere. Cloud agents are off until you host your own relay: [docs/cloud.md](docs/cloud.md).
+
+What it reads, keeps and sends is listed in [SECURITY.md](SECURITY.md).
+
+## Settings
+
+`python3 setup.py` covers the common ones. Everything else goes by hand into `office.local.json`; the names and defaults are in [`office/config.py`](office/config.py).
+
+| Setting | What it does |
+|---|---|
+| `company`, `accent`, `logo_file` | your name, colour and logo on the building and the hours overview |
+| `language` | `en` or `nl`; a new language is one file in `web/locales/` |
+| `timezone`, `currency`, `vat_percent` | for times and amounts |
+| `project_dirs` | folders with your git projects |
+| `categories` | groups by words in the project name, such as `{"Clients": ["acme"]}` |
+| `port` | default 8765 |
+| `claude_cli`, `codex_cloud` | also ask the Claude or Codex command line tool for status; off by default |
+| `cloud` | show agents from your own relay; off by default |
+
+**Back up `data/hours/`.** Claude Code deletes its logs after 30 days by default. After that, this folder is the only place where those hours still exist.
+
+## Contributing
+
+```bash
+git config core.hooksPath .githooks     # scan for private data before every commit
+python3 -m pip install pytest           # Node.js 22.18 or newer is needed for some tests
+python3 -m pytest -q
+```
+
+Put the names of your clients and projects in `.leakwords`, one per line, before your first commit. The scan then stops them too. That file itself stays out of git.
+
+This project comes as it is, without warranty or support. Issues and pull requests are welcome, but an answer is not promised.
+
+## License
+
+[MIT](LICENSE). Three.js is included under its own [MIT license](web/vendor/LICENSE-three.txt). Claude, Codex and the other product names belong to their owners; this project is not affiliated with them.
+
+Created by Marcèles AI.

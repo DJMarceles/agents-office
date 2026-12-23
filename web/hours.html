@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hours overview</title>
+<link rel="icon" href="/api/icon">
+<link rel="stylesheet" href="hours.css">
+</head>
+<body>
+<aside class="side" id="side">
+  <h1>Hours overview</h1>
+  <p class="hint">Tick the projects. Only those end up in the document.</p>
+
+  <h2>Period</h2>
+  <div class="seg" id="presets"></div>
+  <div class="two"><label><span>From</span> <input type="date" id="from"></label><label><span>Up to and including</span> <input type="date" id="to"></label></div>
+
+  <h2><span>Projects</span> <button class="link" id="none">Untick all</button></h2>
+  <input type="search" id="find" placeholder="Find a project" aria-label="Find a project">
+  <div class="list" id="list"></div>
+
+  <h2>Costs</h2>
+  <label class="row"><span>Rate per agent hour</span> <span class="eur"><span class="cur"></span> <input id="rate" inputmode="decimal" placeholder="0"></span></label>
+  <label class="row"><span><input type="checkbox" id="own"> <span>Include my guidance</span></span></label>
+  <label class="row" id="ownRow"><span>Rate per hour of guidance</span> <span class="eur"><span class="cur"></span> <input id="ownRate" inputmode="decimal" placeholder="0"></span></label>
+  <label class="row" id="vatRow"><span><input type="checkbox" id="vat"> <span id="vatText"></span></span></label>
+
+  <h2>Document</h2>
+  <label><span>Client</span> <input id="client" placeholder="Name of the client" autocomplete="off"></label>
+  <label><span>By</span> <input id="sender" autocomplete="off"></label>
+  <label class="row"><span><input type="checkbox" id="daily"> <span>Breakdown per day</span></span></label>
+  <div class="acts"><button class="main" id="pdf">Save as PDF</button><button id="csv">CSV for Excel</button></div>
+  <p class="hint" id="warn"></p>
+</aside>
+<main id="doc" class="doc" aria-live="polite"></main>
+<script type="module" src="js/hours.js"></script>
+</body>
+</html>

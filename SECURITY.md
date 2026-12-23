@@ -1,0 +1,53 @@
+# Security and privacy
+
+Your agents' logs contain client names, code and sometimes keys. This page says what the office does with them.
+
+## What it reads
+
+| Source | What for |
+|---|---|
+| `~/.claude/projects`, `~/.codex/sessions` | which session does what, and when |
+| running processes (`ps`, `lsof`) | is the session still alive |
+| git in your project folders | branch, number of changed files, commit titles and counts |
+| `bots.json`, `bots_dirs` (optional) | names of your own bots |
+
+It only reads these. It never changes a log or a repository.
+
+## What it keeps
+
+All in `data/`, on your computer, outside git:
+
+- `scoreboard.json`: counts for 31 days
+- `hours/`: working times per project, without an end date
+- `categories.json`: which project belongs to which category
+
+These files hold times and project folders. No prompts, answers or code.
+
+## What it sends
+
+Nothing by default. Three settings change that, and all three are off:
+
+- `cloud`: fetches the list of cloud agents from the relay **you** host. There is no default address.
+- `claude_cli`: runs `claude agents --json` on your computer.
+- `codex_cloud`: runs `codex cloud list`, which contacts OpenAI with your own login.
+
+The hook in `cloud/` sends from a cloud environment to your relay: project name, session number and kind of work. See [docs/cloud.md](docs/cloud.md).
+
+## What protects you
+
+- **Only this computer.** The server refuses to start on an address that others can reach.
+- **Other websites cannot read along.** Every request must be addressed to `127.0.0.1` or `localhost`, which stops DNS rebinding. Changes are only accepted from the office's own page.
+- **Redaction.** `office/redact.py` masks keys, tokens and passwords and shortens paths and commands before they reach the browser. It works with patterns, so it can miss an unusual key.
+- **No outside code.** Three.js is included; the page may not load anything from another server.
+- **Leak scan.** `tools/leakscan.py` looks for keys, e-mail addresses, home folders, unknown web addresses and your own list of words, before a commit and again on GitHub.
+
+## What does not protect you
+
+- Other users or programs on the same computer can open `http://127.0.0.1:8765` while the office runs. Do not use it on a shared machine.
+- Privacy mode hides names and commands. It does not hide how many agents and projects you have, or your company name.
+- The hours overview shows the projects that you tick. Read the PDF before you send it.
+- The leak scan cannot recognise a client name that is not in your `.leakwords`.
+
+## Report a problem
+
+Use *Security > Report a vulnerability* in this repository. Do not put real logs or keys in a public issue.

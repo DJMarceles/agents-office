@@ -1,0 +1,22 @@
+{
+  "_readme": "Shared defaults. Put your own settings in office.local.json (python3 setup.py makes it); that file never goes into git.",
+  "company": "Agents Office",
+  "accent": "#0D9488",
+  "language": "en",
+  "timezone": "",
+  "currency": "EUR",
+  "vat_percent": 0,
+  "port": 8765,
+  "claude_projects_dir": "~/.claude/projects",
+  "codex_sessions_dir": "~/.codex/sessions",
+  "project_dirs": ["~/Projects", "~/Developer", "~/Code"],
+  "stats": true,
+  "stats_file": "data/scoreboard.json",
+  "categories_file": "data/categories.json",
+  "hours_dir": "data/hours",
+  "categories": {},
+  "claude_cli": false,
+  "codex_cloud": false,
+  "cloud": false,
+  "cloud_file": "data/cloud.json"
+}

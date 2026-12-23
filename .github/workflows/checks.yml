@@ -1,0 +1,43 @@
+name: checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.9" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "${{ matrix.python }}" }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "24" }
+      - run: python -m pip install pytest
+      - run: python -m pytest -q
+      - name: Start with sample data, as in the README
+        run: |
+          python server.py --demo --port 8799 & pid=$!
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:8799/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8799/api/state | python -c "import json,sys; d=json.load(sys.stdin); assert len(d['agents']) > 5, d"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://127.0.0.1:8799/api/state)" = 403
+          kill $pid
+
+  leaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: python3 tools/leakscan.py
+      - run: python3 tools/leakscan.py --history

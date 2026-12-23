@@ -1,0 +1,10 @@
+# Invented keys that the tests need, and the GitHub account of this project. One exact text per line.
+sk-ant-api03-abcdefghijklmnopqrstuvwxyz
+sk-proj-abcdefghijklmnop1234
+sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv
+sk-proj-1234567890abcdefghij
+ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345
+xoxb-123456789012-abcdefghijkl
+AKIAIOSFODNN7EXAMPLE
+https://user:pw123@github.com/x/y
+DJMarceles

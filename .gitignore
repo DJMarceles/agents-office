@@ -1,0 +1,13 @@
+# Your own settings and data: never in git
+office.local.json
+data/
+bots.json
+cloud.json
+.env
+.env.*
+.leakwords
+
+__pycache__/
+.pytest_cache/
+.DS_Store
+*.tmp

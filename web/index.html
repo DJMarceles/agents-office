@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agents Office</title>
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="/api/icon">
+  <link rel="stylesheet" href="app.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/" } }</script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="/api/icon" alt="">
+      <div class="brand-text">
+        <div class="brand-title"><b data-company>Agents Office</b><em class="sample hidden" id="sampleTag">Sample data</em></div>
+        <div class="brand-sub" id="subline">Connecting to local sources…</div>
+      </div>
+    </div>
+
+    <div class="counters" id="counters" aria-live="polite"></div>
+
+    <div class="top-right">
+      <button class="top-btn" id="boardBtn" title="Show or hide the list of agents and projects">List</button>
+      <button class="top-btn hot" id="presentBtn" title="Camera tour in full screen (Esc to stop)">Present</button>
+      <div class="seg" role="tablist" aria-label="View">
+        <button class="seg-btn active" id="btnLive" role="tab" aria-selected="true"><span class="live-dot"></span>LIVE</button>
+        <button class="seg-btn" id="btnReplay" role="tab" aria-selected="false">REAL REPLAY <small>recording</small></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <svg id="leaders" class="leaders" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+    <div id="labels" class="labels" aria-live="off"></div>
+
+    <button class="present-stop" id="presentStop">Stop presentation (Esc)</button>
+
+    <aside class="board" id="board" aria-label="Agents and projects">
+      <div class="board-head">
+        <div class="seg small" id="boardTabs" role="tablist" aria-label="List"><button class="seg-btn active" data-tab="agents" role="tab" aria-selected="true">Agents</button><button class="seg-btn" data-tab="projects" role="tab" aria-selected="false">Projects</button></div>
+        <button class="pop-btn" id="popBtn" title="List of agents in its own window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Pop out</button>
+      </div>
+      <div class="board-body" id="boardBody"></div>
+    </aside>
+
+    <nav class="floorbar" id="floorBar" aria-label="Floors">
+      <div class="fb-title">Floors</div>
+      <button class="fb-btn active" data-floor="all">All floors</button>
+      <button class="fb-btn" data-floor="2">2nd floor</button>
+      <button class="fb-btn" data-floor="1">1st floor</button>
+      <button class="fb-btn" data-floor="0">Ground floor</button>
+      <span class="fb-sep"></span>
+      <button class="fb-btn roof" id="roofBtn">Roof on</button>
+      <button class="fb-btn" id="hoursBtn" title="Agent hours per project for a client, with PDF and CSV">Hours</button>
+      <button class="fb-btn" id="scoreBtn" title="Company overview: 24 hours, week, month and per category">Scoreboard</button>
+      <span class="fb-sep"></span>
+      <button class="fb-btn sw" id="pillBtn" aria-pressed="true" title="Text above the agents on or off (key B)">Balloons<i></i></button>
+      <button class="fb-btn sw" id="maskBtn" aria-pressed="false" title="Replaces project names, files, commands and paths with neutral names, for a demo or video">Privacy mode<i></i></button>
+    </nav>
+
+    <div class="camdock">
+      <div class="seg cam-mode" id="camMode" role="tablist" aria-label="Camera mode">
+        <button class="seg-btn active" data-cam="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>Overview</button>
+        <button class="seg-btn" data-cam="walk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13" cy="4" r="2"/><path d="m9 21 2-6 3 3v3M7 12l3-4 3 1 2 3 3 1M11 15l-1-4"/></svg>Walk inside</button>
+      </div>
+      <div class="seg cam-presets" id="camPresets" aria-label="Camera">
+        <button class="seg-btn" data-preset="3d">3D</button>
+        <button class="seg-btn" data-preset="top">Top</button>
+        <button class="seg-btn" data-preset="reset">Reset</button>
+      </div>
+    </div>
+
+    <div class="walk-hint hidden" id="walkHint">Drag to look around · WASD / arrow keys to walk · Esc for the overview</div>
+
+    <div class="banner hidden" id="emptyBanner">
+      <div class="banner-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" fill="currentColor"/></svg></div>
+      <div><div class="banner-title">Nobody is working now, everyone is on a break</div><div class="banner-sub" id="emptySub"></div></div>
+    </div>
+
+    <div class="rec-badge hidden" id="recBadge"><span class="rec-dot"></span><span class="rec-lines"><span id="recText">RECORDING</span><span class="rec-sub hidden" id="recSub"></span></span></div>
+
+    <aside class="legend" id="legend">
+      <div class="legend-row"><i class="dot s-active"></i>At work</div>
+      <div class="legend-row"><i class="dot s-waiting"></i>Waiting for you</div>
+      <div class="legend-row"><i class="dot s-pause"></i>Break (decoration, no data)</div>
+      <div class="legend-sep"></div>
+      <div class="legend-tip">Click an agent, room or label for the real evidence · drag to rotate · right-drag to pan · scroll to zoom</div>
+      <div class="legend-sep"></div>
+      <div class="legend-src" id="legendSrc">—</div>
+    </aside>
+
+
+    <div class="replaybar hidden" id="replayBar">
+      <select id="sessionSelect" aria-label="Recorded session"></select>
+      <button class="icon-btn" id="playBtn" aria-label="Play/pause"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
+      <div class="seg small" id="speedSeg">
+        <button class="seg-btn" data-speed="1">1×</button>
+        <button class="seg-btn active" data-speed="4">4×</button>
+        <button class="seg-btn" data-speed="16">16×</button>
+      </div>
+      <div class="scrub-wrap">
+        <input type="range" id="scrubber" min="0" max="1000" value="0" step="1" aria-label="Timeline">
+        <div class="scrub-meta"><span id="scrubLeft">—</span><span id="scrubRight">—</span></div>
+      </div>
+      <div class="replay-note">Long pauses are shortened</div>
+    </div>
+  </main>
+
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-kicker">Real evidence</div>
+        <div class="drawer-title" id="drawerTitle">—</div>
+        <div class="drawer-sub" id="drawerSub"></div>
+      </div>
+      <button class="icon-btn ghost" id="drawerClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <div class="overview hidden" id="overview"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

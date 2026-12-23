@@ -1,0 +1,29 @@
+"""Privacy mode: not a single real name may get through."""
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+MASK = os.path.join(os.path.dirname(__file__), "..", "web", "js", "mask.js")
+
+
+def mask(data):
+    code = f"import('data:text/javascript,' + encodeURIComponent(require('fs').readFileSync({json.dumps(MASK)}, 'utf8'))).then((m) => console.log(JSON.stringify(m.mask({json.dumps(data)}))))"
+    return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True, timeout=30).stdout)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_replaces_names_and_keeps_counts():
+    out = mask({
+        "counts": {"active": 2}, "rooms": [{"id": "p-0a1b", "name": "secretproject", "path": "~/x/secretproject", "branch": "secret/branch", "active": 2}],
+        "agents": [{"id": "claude-1", "kind": "claude", "name": "Claude · secretproject", "project": "p-0a1b", "project_name": "secretproject",
+                    "status": "active", "activity": "coding", "target": "src/secret.ts", "new_field": "secret", "events": [{"label": "Edits", "target": "secret.ts"}]}],
+        "offstage": [{"id": "claude-2", "kind": "claude", "project": "p-0a1b", "project_name": "secretproject", "status": "active", "target": "secret"}],
+        "bots": [{"id": "bot-muse", "kind": "bot", "name": "Muse", "project_name": "secretproject", "status": "active", "target": "secretproject"}],
+    })
+    assert "secret" not in json.dumps(out)
+    assert out["counts"]["active"] == 2 and out["agents"][0]["status"] == "active" and out["agents"][0]["activity"] == "coding"
+    assert out["rooms"][0]["name"] == out["agents"][0]["project_name"] == out["offstage"][0]["project_name"] == "Project 1"
+    assert out["bots"][0]["name"] == "Muse"

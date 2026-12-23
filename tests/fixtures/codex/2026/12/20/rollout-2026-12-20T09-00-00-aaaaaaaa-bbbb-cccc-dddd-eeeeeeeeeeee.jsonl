@@ -1,0 +1,13 @@
+{"timestamp":"2026-12-20T09:00:00.000Z","type":"session_meta","payload":{"id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","cwd":"/work/shop","instructions":"PRIVATE INSTRUCTIONS"}}
+{"timestamp":"2026-12-20T09:00:00.500Z","type":"turn_context","payload":{"cwd":"/work/shop","model":"gpt-6"}}
+{"timestamp":"2026-12-20T09:00:01.000Z","type":"event_msg","payload":{"type":"task_started"}}
+{"timestamp":"2026-12-20T09:00:01.500Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"SECRET TASK for codex"}]}}
+{"timestamp":"2026-12-20T09:00:02.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"rg -n checkout src/\"]}","call_id":"c1"}}
+{"timestamp":"2026-12-20T09:00:03.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"{\"output\":\"PRIVATE OUTPUT\"}"}}
+{"timestamp":"2026-12-20T09:00:05.000Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","call_id":"c2","input":"*** Begin Patch\n*** Update File: src/cart.py\n@@\n-x\n+y\n*** End Patch"}}
+{"timestamp":"2026-12-20T09:00:07.000Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"python -m pytest -q\"}","call_id":"c3"}}
+{"timestamp":"2026-12-20T09:00:09.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c3","output":"{\"output\":\"12 passed in 1.1s\",\"metadata\":{\"exit_code\":0}}"}}
+{"timestamp":"2026-12-20T09:00:10.000Z","type":"response_item","payload":{"type":"custom_tool_call","name":"exec","call_id":"c4","input":"text(await Promise.allSettled([tools.exec_command({cmd:\"cat README.md\"}),tools.exec_command({cmd:\"ruff check .\"})]))"}}
+{"timestamp":"2026-12-20T09:00:11.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c4","output":[{"type":"input_text","text":"Found 2 errors."}]}}
+{"timestamp":"2026-12-20T09:00:12.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"PRIVATE SUMMARY"}]}}
+{"timestamp":"2026-12-20T09:00:13.000Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"PRIVATE SUMMARY"}}
