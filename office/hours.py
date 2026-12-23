@@ -113,7 +113,12 @@ class HourBook:
                     if m in files:
                         files[m][lid] = {"k": e["k"], "s": e["s"], **({"sub": True} if e.get("sub") else {}), **{f: v for f, v in part.items() if v}}
         for m, data in files.items():
-            self._save(os.path.join(self.folder, m + ".json"), data)
+            try:
+                self._save(os.path.join(self.folder, m + ".json"), data)
+            except OSError:
+                with self.lock:
+                    self.dirty |= dirty         # a full disk, for example: try again next round
+                raise
 
     def first_run_done(self, now: float):
         """Remembers from when the count is certainly complete; before that Claude Code may have deleted logs, even if a few are still there."""

@@ -538,3 +538,102 @@ def test_unpriced_time_does_not_lower_the_rate_and_guidance_counts_as_revenue():
     assert (total["perHour"], total["floor"]) == (3000, 3000)         # 30.00 for the hour with a price, not 15.00 over both
     assert csv[8:11] == ["30.00 (incomplete)"] * 3 and csv[12] == "70.00 (incomplete)"
     assert guide[11:] == ["95.00", "25.00", "1.00", "54.00"]
+
+
+def test_a_damaged_book_never_replaces_the_good_copy(world):
+    """Damage at any place in the book, while the office runs: afterwards every token is still there."""
+    cfg, log, make, _ = world
+    log("a", [START] + [answer(10 + i, f"m{i}", 400) for i in range(300)])
+    s = make()
+    now = time.time()
+    s.usage.done(now + 86400)
+    path, copy = (os.path.join(cfg["hours_dir"], n) for n in ("usage.db", "usage.copy.db"))
+    s.usage.db.close()
+    with open(path, "rb") as fh:
+        whole = fh.read()
+    with open(copy, "rb") as fh:
+        good = fh.read()
+    from office import usage
+    for page in range(1, len(whole) // 4096):
+        with open(path, "wb") as fh:
+            fh.write(whole)
+        with open(copy, "wb") as fh:
+            fh.write(good)
+        book = usage.UsageBook(cfg["hours_dir"])
+        with open(path, "r+b") as fh:
+            fh.seek(page * 4096)
+            fh.write(b"\xff" * 4096)
+        book.db.close()                                       # no page left in memory, but the check at the start is behind us
+        book.db = __import__("sqlite3").connect(path, check_same_thread=False)
+        for day in (2, 3):
+            stats.Stats._try(book.done, now + day * 86400)
+        book.db.close()
+        again = usage.UsageBook(cfg["hours_dir"])
+        assert sum(r["output"] for r in again.rows(DAY, DAY)) == 300 * 400, page
+        again.db.close()
+
+
+def test_a_failed_copy_is_tried_again_the_same_day(world, monkeypatch):
+    cfg, log, make, _ = world
+    log("a", [START, answer(10, "m1", 400)])
+    s, now = make(), time.time() + 86400
+    copy, real = os.path.join(cfg["hours_dir"], "usage.copy.db"), os.replace
+    os.unlink(copy)
+
+    def full(*a):
+        raise OSError("disk full")
+    monkeypatch.setattr(os, "replace", full)
+    with pytest.raises(OSError):
+        s.usage.done(now)
+    monkeypatch.setattr(os, "replace", real)
+    s.usage.done(now + 60)
+    assert os.path.exists(copy)
+
+
+def test_a_closed_usage_book_is_not_the_same_as_no_usage(world, monkeypatch):
+    cfg, log, make, ask = world
+    log("a", [START, answer(60, "a1", 4000)])
+    s = make()
+    assert s.costs.save_settings({"prices": [], "months": {DAY.isoformat()[:7]: {"claude": 100}}})
+    assert ask(s, "client-a")[0]["closed"] is False
+    import sqlite3
+
+    def busy(*_):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(s.usage, "rows", busy)
+    r = ask(s, "client-a")[0]
+    assert r["closed"] and not r["undivided"] and r["projects"][0]["untracked"] > 0
+    monkeypatch.undo()
+    s.usage.db.close()
+    s.usage.db = None
+    r = ask(s, "client-a")[0]
+    assert r["closed"] and not r["undivided"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is missing")
+def test_a_small_project_without_tokens_makes_the_total_incomplete():
+    js = f"""import {{ costSummary as c }} from "{os.path.abspath('web/js/hours-calc.js')}";
+    const m = {{ model: "x", minutes: 970, n: 1, in: 1, out: 1, read: 1, write: 1, unknown: 0, api: 97, paid: 5 }};
+    const s = c([{{ id: "a", name: "a", minutes: 970, own: 0, untracked: 0, models: [m] }}, {{ id: "b", name: "b", minutes: 30, own: 0, untracked: 30, models: [] }}], {{ rate: 50, margin: 0 }});
+    console.log(JSON.stringify([s.total, s.all.profit]));"""
+    total, profit = json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert total["incomplete"] and total["untracked"] == 30 and total["perHour"] == 600 and profit is None
+
+
+def test_hours_that_could_not_be_saved_are_tried_again(world, monkeypatch):
+    cfg, log, make, _ = world
+    log("a", [START, answer(60, "a1", 4000)])
+    s = make()
+    month = os.path.join(cfg["hours_dir"], DAY.isoformat()[:7] + ".json")
+    log("a", [answer(120, "a2", 10)], mode="a")
+    before, real = os.path.getsize(month), s.book._save
+
+    def full(*_):
+        raise OSError("disk full")
+    monkeypatch.setattr(s.book, "_save", full)
+    with pytest.raises(OSError):
+        s.collect()
+    monkeypatch.setattr(s.book, "_save", real)
+    os.unlink(month)
+    s.collect()
+    assert os.path.getsize(month) >= before

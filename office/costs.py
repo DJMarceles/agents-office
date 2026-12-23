@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import os
+import sqlite3
 import threading
 import time
 
@@ -145,9 +146,13 @@ class CostDesk:
     def report(self, first: dt.date, last: dt.date, picked: set[str]) -> dict:
         a, b = first.isoformat(), last.isoformat()
         with self.lock:
-            rows = self._valued(first.replace(day=1), _month_end(b[:7]))
+            try:
+                rows, status = self._valued(first.replace(day=1), _month_end(b[:7])), self.usage.status()
+            except sqlite3.Error:
+                rows, status = [], {}
+            closed = not status                     # the usage book cannot be read right now: that is not the same as no usage
             self._share(rows)
-            undivided = self._undivided(rows, a[:7], min(b[:7], time.strftime("%Y-%m")))
+            undivided = [] if closed else self._undivided(rows, a[:7], min(b[:7], time.strftime("%Y-%m")))
         rows = [r for r in rows if a <= r["day"] <= b]
         hours = self.book.report(first, last, picked, self.project_id, self.project_name)
         chosen = [r for r in rows if r["pid"] in picked]
@@ -184,11 +189,10 @@ class CostDesk:
             g["ids"].add(r["pid"])
             g["unpaid"] |= r["paid"] is None
             add(f"{kind}|{name}", r, 0)
-        status = self.usage.status()
         shown = {p["id"]: p for p in hours["projects"] if p["id"] in picked}
         for r in chosen:
             shown.setdefault(r["pid"], {"id": r["pid"], "name": self.project_name(r["k"]), "minutes": 0, "own": 0})   # tokens, but not a full minute yet
-        return {"from": a, "to": b, "since": status.get("since", {}), "gaps": [g for g in status.get("gaps", []) if g[0] <= b and g[1] >= a],
+        return {"from": a, "to": b, "closed": closed, "since": status.get("since", {}), "gaps": [g for g in status.get("gaps", []) if g[0] <= b and g[1] >= a],
                 "projects": [{**{k: p[k] for k in ("id", "name", "minutes", "own")}, "untracked": untracked.get(p["id"], 0), "models": sorted(models.get(p["id"], {}).values(), key=lambda m: -(m["api"] + m["paid"]))}
                              for p in shown.values()],
                 "rest": [{"kind": g["kind"], "name": g["name"], "count": len(g["ids"]), "unpaid": g["unpaid"], "models": list(models[k].values())}

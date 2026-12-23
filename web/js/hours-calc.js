@@ -58,10 +58,10 @@ export function csv(projects, rows, o, period, comma = COMMA) {
 const SUM = ["n", "in", "out", "read", "write", "unknown", "api", "paid"];
 export function costSummary(projects, { rate = 0, own = false, ownRate = 0, ownCost = 0, margin = 0, model = "" }, others = []) {
   const shown = (p) => (model ? p.models.filter((m) => m.model === model) : p.models), sum = (ms) => Object.fromEntries(SUM.map((k) => [k, ms.reduce((s, m) => s + m[k], 0)]));
-  const finish = (l) => {
+  const finish = (l, whole = false) => {
     l.tokens = l.in + l.out + l.read + l.write;
     // hours on days without any token count have unknown costs; a few minutes around midnight do not matter
-    if (l.untracked * 20 <= l.minutes) l.untracked = 0;
+    if (!whole && l.untracked * 20 <= l.minutes) l.untracked = 0;                    // per project only: a whole project without tokens always counts
     l.incomplete = l.unknown > 0 || l.untracked > 0;
     l.none = l.incomplete && !l.api;                                                 // nothing known: never show that as zero
     const counted = Math.round(l.minutes - l.untracked - l.blind);                   // time without a known price does not make the others cheaper
@@ -85,10 +85,10 @@ export function costSummary(projects, { rate = 0, own = false, ownRate = 0, ownC
   const rest = others.map((g) => ({ kind: g.kind, name: g.name, count: g.count, unpaid: g.unpaid, ...sum(shown(g)) })).filter((l) => l.n);
   for (const l of rest) { l.api = cents(l.api); l.tokens = l.in + l.out + l.read + l.write; l.incomplete = l.unknown > 0; l.none = l.incomplete && !l.api; }
   spread([...lines, ...rest]);
-  lines.forEach(finish);
+  lines.forEach((l) => finish(l));
   const total = {};
   for (const k of ["minutes", "untracked", "blind", "guide", "revenue", ...SUM]) total[k] = lines.reduce((s, l) => s + l[k], 0);
-  finish(total);
+  finish(total, true);
   const all = { unpaid: rest.some((l) => l.unpaid) };
   for (const k of ["tokens", ...SUM]) all[k] = [total, ...rest].reduce((s, l) => s + l[k], 0);
   all.incomplete = all.unknown > 0 || total.untracked > 0; all.none = all.incomplete && !all.api;

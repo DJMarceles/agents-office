@@ -15,7 +15,8 @@ function months(from, to) {
   for (let [y, m] = from.split("-").map(Number); ; m === 12 ? (y++, m = 1) : m++) { const k = `${y}-${String(m).padStart(2, "0")}`; if (k > to.slice(0, 7)) return out.reverse(); out.push(k); }
 }
 
-export function costPage(el, { costs, prices, o, save }) {
+export function costPage(el, { costs, prices, o, problem, save }) {
+  if (problem) { el.innerHTML = `<p class="empty">${esc(problem)}</p>`; return; }
   if (!costs || !costs.projects.length) { el.innerHTML = `<p class="empty">${T("Tick one or more projects on the left to see the costs.")}</p>`; return; }
   const { lines, total, models, rest, all } = costSummary(costs.projects, o, costs.rest), pay = o.rate > 0 || o.own && o.ownRate > 0, paid = !costs.unpaid.length;
   const amount = (c) => `<span class="${c < 0 ? "neg" : ""}">${money(c)}</span>`, pct = (a, b) => (share(a, b) === null ? "" : `<small>${share(a, b)}%</small>`);
@@ -31,7 +32,8 @@ export function costPage(el, { costs, prices, o, save }) {
   if (rest.length) why.push(T("Everything together is what you paid for all recorded usage in this period. With whole months it is exactly the amount of those months.") + (pay && whole && all.profit !== null ? " " + T("The profit there is after everything that has no hours.") : ""));
   if (helpers.length) why.push(T("A helper program ({list}) runs in the background of your sessions. It uses tokens of your subscription but does not work on a project, so it gets no hours on purpose.", { list: names(helpers.map((l) => l.name)) }));
   if (loose.length) why.push(T("For {list} there are tokens but no measured hours. How long that took is unknown and is not estimated.", { list: names(loose.map((l) => l.name)) }));
-  const unknown = models.filter((m) => m.unknown), missing = costs.no_rate || total.incomplete, notes = [];
+  const unknown = models.filter((m) => m.unknown), missing = costs.no_rate || costs.closed || total.incomplete, notes = [];
+  if (costs.closed) notes.push(T("The usage book cannot be read right now, so the tokens and costs are unknown. The office tries again every minute; then refresh this page."));
   if (costs.no_rate) notes.push(T("Token prices are in dollars and the office does not know a rate for {cur}. Fill in the exchange rate below; until then the costs are unknown.", { cur: CUR }));
   else if (unknown.length) notes.push(T("Incomplete: no price is known for {n}% of the tokens ({models}). The real costs are therefore higher; the amounts per hour are based on the hours with a price. Fill in the price below.", { n: share(total.unknown, total.tokens) || "<1", models: names(unknown.map((m) => m.model)) }));
   const late = Object.entries(costs.since).filter(([, d]) => costs.from < d).map(([s, d]) => t("{source} from {date}", { source: SRC[s] || s, date: day(d) }));
@@ -47,8 +49,8 @@ export function costPage(el, { costs, prices, o, save }) {
   if (paid && costs.running) notes.push(T("This month is still running: the amount paid is divided over the usage so far and goes down per project as you do more."));
   const v = { margin: num(o.margin), floor: money(total.floor), rate: money(cents(o.rate)) };
   const verdict = total.floor === null || costs.no_rate ? "" : !o.rate ? `<div class="box">${T("Fill in your rate per agent hour on the left to see margin and profit.")}</div>`
+    : missing ? `<div class="box ${cents(o.rate) < total.floor ? "bad" : "note"}"><b>${T(cents(o.rate) < total.floor ? "Your rate seems too low, but data is missing." : "It is not possible to say yet whether your rate is high enough: data is missing.")}</b> ${T("Calculated over the hours that are complete, a margin of {margin}% takes {floor} per agent hour. You charge {rate}.", v)}</div>`
     : cents(o.rate) < total.floor ? `<div class="box bad"><b>${T("Your rate is too low.")}</b> ${T("For a margin of {margin}% you need at least {floor} per agent hour. You charge {rate}.", v)}</div>`
-    : missing ? `<div class="box note"><b>${T("It is not possible to say yet whether your rate is high enough: data is missing.")}</b> ${T("For a margin of {margin}% you need at least {floor} per agent hour. You charge {rate}.", v)}</div>`
     : `<div class="box good"><b>${T("Your rate covers the tokens.")}</b> ${T("For a margin of {margin}% the minimum is {floor} per agent hour. You charge {rate}.", v)}</div>`;
   const th = (a) => `<thead><tr>${a.map((h) => `<th>${h}</th>`).join("")}</tr></thead>`;
   const own = prices?.own || { prices: [], months: {} };

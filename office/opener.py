@@ -10,6 +10,7 @@ import re
 import shlex
 import subprocess
 import sys
+import unicodedata
 from urllib.parse import quote
 
 from .i18n import t as t_
@@ -86,7 +87,9 @@ def resume_command(a: dict) -> str:
     sid, cwd = str(a.get("resume_id") or ""), a.get("cwd") or ""
     if not _ID.fullmatch(sid):
         raise OpenError(t_("No session is known for this agent to resume."))
-    if not os.path.isdir(cwd) or not cwd.isprintable():   # a control character would be typed into the Terminal as a key
+    if any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in cwd):   # a control character would be typed into the Terminal as a key
+        raise OpenError(t_("The name of this project folder contains characters that are not safe to type into the Terminal."))
+    if not os.path.isdir(cwd):
         raise OpenError(t_("The project folder of this session no longer exists."))
     tool = f"claude --resume {sid}" if a["kind"] == "claude" else f"codex resume {sid}"
     return f"cd {shlex.quote(cwd)} && {tool}"

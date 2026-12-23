@@ -69,3 +69,15 @@ def test_paths_stay_on_the_server(tmp_path):
     priv = {}
     st = build_state({"claude_projects_dir": str(tmp_path), "codex_sessions_dir": "", "project_dirs": []}, priv=priv)
     assert set(priv) == {"agents", "projects"} and "priv" not in st
+
+
+def test_unusual_but_harmless_folder_names_can_be_resumed(tmp_path):
+    for name, fine in (("a\u00a0b", True), ("team \U0001F468\u200d\U0001F4BB", True), ("a\nb", False), ("a\x1bb", False), ("a\u2028b", False)):
+        d = tmp_path / name
+        d.mkdir()
+        a = {"kind": "claude", "cwd": str(d), "resume_id": SID}
+        if fine:
+            assert name in opener.resume_command(a)
+        else:
+            with pytest.raises(opener.OpenError):
+                opener.resume_command(a)

@@ -163,7 +163,7 @@ class UsageBook:
             b.write(a.read())
         db = sqlite3.connect(tmp)
         try:
-            sound = db.execute("pragma quick_check").fetchone()[0] == "ok"
+            sound = db.execute("pragma integrity_check").fetchone()[0] == "ok"
         except sqlite3.OperationalError:
             raise
         except sqlite3.DatabaseError:
@@ -191,13 +191,20 @@ class UsageBook:
     def _open(self):
         db = sqlite3.connect(self.path, check_same_thread=False, timeout=WAIT)
         try:
-            if db.execute("pragma quick_check").fetchone()[0] != "ok":
+            if db.execute("pragma integrity_check").fetchone()[0] != "ok":
                 raise sqlite3.DatabaseError("damaged")
             db.executescript(_SCHEMA)
         except sqlite3.DatabaseError:
             db.close()
             raise
-        self.db = db
+        self.db, self.seen = db, {}                 # it may be yesterday's copy: compare every log with it again
+
+    def _damaged(self):
+        """The book turned out to be damaged while the office runs: close it, so that the next round continues from the copy."""
+        with self.lock:
+            db, self.db, self.tried = self.db, None, 0.0
+            if db:
+                db.close()
 
     def info(self, name: str, value=None):
         if value is not None:
@@ -229,6 +236,21 @@ class UsageBook:
 
     def read(self, f: dict, key: str | None):
         """Reads what was added since last time. Position and counts go into the book together, or neither does."""
+        self._watched(self._read, f, key)
+
+    def done(self, now: float):
+        """After every round: clear out separate answers, remember gaps and make a copy once a day."""
+        self._watched(self._done, now)
+
+    def _watched(self, step, *args):
+        try:
+            step(*args)
+        except sqlite3.DatabaseError as exc:
+            if type(exc) is sqlite3.DatabaseError:  # busy or a full disk has a type of its own and says nothing about the book
+                self._damaged()
+            raise
+
+    def _read(self, f: dict, key: str | None):
         if not self.ready() or self.seen.get(f["path"]) == (f["size"], key):
             return
         name = log_id(f["path"])
@@ -272,8 +294,7 @@ class UsageBook:
             self.db.execute("update log set k = ?, off = ?, state = ? where id = ?", (key, off, json.dumps(st), lid))
         self.seen[f["path"]] = (f["size"], key)
 
-    def done(self, now: float):
-        """After every round: clear out separate answers, remember gaps and make a copy once a day."""
+    def _done(self, now: float):
         if not self.ready():
             return
         with self.lock:
@@ -291,7 +312,6 @@ class UsageBook:
                     self.info("since", since)
                 if self.info("day") == today:
                     return
-                self.info("day", today)
                 self.info("closed", now - RAW_DAYS * 86400)
                 self.db.execute("delete from answer where t < ?", (now - RAW_DAYS * 86400,))
             tmp = self.copy + ".tmp"
@@ -300,15 +320,20 @@ class UsageBook:
             out = sqlite3.connect(tmp)
             try:
                 self.db.backup(out)
+                sound = out.execute("pragma integrity_check").fetchone()[0] == "ok"
             finally:
                 out.close()
+            if not sound:                           # never replace a good copy by a damaged one
+                raise sqlite3.DatabaseError("damaged")
             os.replace(tmp, self.copy)
+            with self.db:
+                self.info("day", today)             # only now: a copy that failed is tried again next round
 
     def rows(self, first: dt.date, last: dt.date) -> list[dict]:
         """Per day, log and model; everything in the period, also projects that were not picked (needed to divide fixed costs)."""
-        if not self.db:
-            return []
         with self.lock:
+            if not self.db:
+                return []
             rs = self.db.execute("select day.day, log.name, log.k, log.source, model.name, fast, size, n, input, output, read, write5, write60 from day "
                                  "join log on log.id = day.log join model on model.id = day.model where day.day between ? and ?", (first.isoformat(), last.isoformat())).fetchall()
         names = ("day", "log", "k", "source", "model", "fast", "size", "n", *COUNTS)
@@ -318,7 +343,7 @@ class UsageBook:
         return self.db.execute("select source, min(day) from day join log on log.id = day.log group by source").fetchall()
 
     def status(self) -> dict:
-        if not self.db:
-            return {}
         with self.lock:
+            if not self.db:
+                return {}
             return {"since": self.info("since") or {}, "first": min((d for _, d in self._first()), default=None), "last": self.info("last"), "gaps": self.info("gaps") or []}
