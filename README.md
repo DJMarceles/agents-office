@@ -72,6 +72,7 @@ Windows is not supported yet.
 - The office only listens on your own computer and refuses to start on a network address. Other websites cannot read it either.
 - It never shows prompts, answers or tool output. Commands are shortened, and everything that looks like a key is masked.
 - By default nothing is sent anywhere. Cloud agents are off until you host your own relay: [docs/cloud.md](docs/cloud.md).
+- The only official copy is `github.com/DJMarceles/agents-office`. Somebody else's copy may have been changed.
 
 What it reads, keeps and sends is listed in [SECURITY.md](SECURITY.md).
 
@@ -98,7 +99,13 @@ What it reads, keeps and sends is listed in [SECURITY.md](SECURITY.md).
 - The price list is in [`office/prices.py`](office/prices.py) and was checked on 23 December 2026. Prices change. What you fill in on the page goes first, has a start date and survives an update. A price that is not known shows as *unknown*, never as zero.
 - The diary is in `data/hours/diary/`: `diary-2026-12.csv` per day and project, `models-2026-12.csv` per model as well. These are copies to read; if you edit one, the office writes over it. The source is `data/hours/usage.db`.
 
-## Contributing
+## Take it and make it yours
+
+This is a tool I use myself, shared as it is. Copy it, change it, use it for your clients. There is no support, no warranty and no promise of updates, and questions, issues and pull requests are not handled here. You run it at your own risk: check the numbers yourself before you invoice or decide anything with them.
+
+Found a security problem? Then I do want to know, privately: see [SECURITY.md](SECURITY.md#report-a-problem).
+
+If you change the code:
 
 ```bash
 git config core.hooksPath .githooks     # scan for private data before every commit
@@ -107,8 +114,6 @@ python3 -m pytest -q
 ```
 
 Put the names of your clients and projects in `.leakwords`, one per line, before your first commit. The scan then stops them too. That file itself stays out of git.
-
-This project comes as it is, without warranty or support. Issues and pull requests are welcome, but an answer is not promised.
 
 ## License
 

@@ -53,4 +53,4 @@ The hook in `cloud/` sends from a cloud environment to your relay: project name,
 
 ## Report a problem
 
-Use *Security > Report a vulnerability* in this repository. Do not put real logs or keys in a public issue.
+Use *Security > Report a vulnerability* in this repository. Do not put real logs or keys in a public issue. Reports are read, but there is no fixed response time, and only the newest version is ever fixed.
