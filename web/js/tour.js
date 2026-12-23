@@ -9,8 +9,8 @@ const mix = (a, b, k) => a + (b - a) * k;
 
 // The whole building with garden and scoreboard, however many floors there are (seen from above at an angle).
 export function fullShot(floors) {
-  const c = Math.cos(0.96), s = Math.sin(0.96), top = floors[floors.length - 1], hi = (top.y + WALL_H + 11) * s - (top.z - 7) * c, lo = -GARDEN.z1 * c * 1.45, z = top.z / 2;
-  return { p: new THREE.Vector3(8.5, ((hi + lo) / 2 + z * c) / s, z), w: 60, h: (hi - lo) * (1.14 + Math.max(0, floors.length - 3) * 0.015) };
+  const c = Math.cos(0.96), s = Math.sin(0.96), top = floors[floors.length - 1], hi = (top.y + WALL_H + 15.4) * s - (top.z - 7) * c, lo = -GARDEN.z1 * c * 1.45, z = top.z / 2;
+  return { p: new THREE.Vector3(8.5, ((hi + lo) / 2 + z * c) / s, z), w: 62, h: (hi - lo) * (1.14 + Math.max(0, floors.length - 3) * 0.015) };
 }
 
 // A shot (ms = how long it holds after the transition): what you look at (p), how wide and high that is, and a small arc (az) at the front.
@@ -26,7 +26,7 @@ export function tourShots({ floors, top, busy, people, score, botsBusy, round = 
   });
   if (botsBusy) shots.push({ key: "bots", ms: 6500, p: at(0, 7.5, 1.0, -2.8), w: 15, h: 9, az: [0.3, 0.1], polar: 1.08 });
   if (people.terrace) shots.push({ key: "terrace", ms: 6500, p: at(top.index, Math.max(10.6, (top.xT + W / 2) / 2), 1.0, -1.2), w: 12.5, h: 8.4, az: [0.36, 0.12], polar: 1.08 });
-  if (score) shots.push({ key: "score", ms: 21000, p: score, w: 31, h: 17, az: [0.1, 0.3], polar: 1.42 });
+  if (score) shots.push({ key: "score", ms: 16000, p: score, w: 46, h: 20, az: [0.1, 0.3], polar: 1.42 });
   if (people.garden) shots.push({ key: "garden", ms: 8000, p: new THREE.Vector3((GARDEN.x0 + GARDEN.x1) / 2, 0.5, 0.2), w: 26, h: 17, az: [0.12, 0.4], polar: 0.98 });
   if (people.gym) shots.push({ key: "gym", ms: 8000, p: new THREE.Vector3(22.6, 0.8, 15.2), w: 16, h: 9, az: [-0.1, 0.24], polar: 1.02 });
   if (people.yoga) shots.push({ key: "yoga", ms: 6500, p: new THREE.Vector3(33.9, 0.7, 15.2), w: 10.5, h: 8, az: [0.3, 0.05], polar: 1.05 });

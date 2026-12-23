@@ -21,7 +21,7 @@ export function indoorSeats(floors) {
   }
   const top = floors[floors.length - 1], up = top.index;
   if (top.xT != null) {
-    for (const [x, z] of LOUNGERS) add("terrace", up, "sun", x, z, FACE_FRONT, { pose: "lie", y: 0.3, via: [[11.1, 3.5], [11.1, -2.9], [x, -2.9]] });
+    for (const [x, z] of LOUNGERS) add("terrace", up, "sun", x, z + 0.65, FACE_FRONT, { pose: "lie", y: 0.42, via: [[11.1, 3.5], [11.1, -2.9], [x, -2.9]] });
     for (const t of TERRACE_TABLES) stoolsAround(t, 0.95).forEach((s, k) => add("terrace", up, k === 1 ? "lunch" : "coffee", s.x, s.z, s.rot, { y: 0.04, via: s.z < t[1] ? [[11.1, 3.5], [11.1, -0.9], [s.x, -0.9]] : [] }));
     add("terrace", up, "chat", top.xT + 1.3, -5.9, FACE_BACK, { pose: "stand" });
     add("terrace", up, "chat", 14.3, -2.4, FACE_R, { pose: "stand" });

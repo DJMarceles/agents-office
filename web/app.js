@@ -83,7 +83,7 @@ camera.position.set(30, 40, 60);
 {
   const pm = new THREE.PMREMGenerator(renderer);
   const env = new THREE.Scene();
-  const sky = canvasTex(64, 256, (ctx) => { const g = ctx.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, "#FFF7ED"); g.addColorStop(0.45, "#E0ECF8"); g.addColorStop(1, "#334155"); ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 256); });
+  const sky = canvasTex(64, 256, (ctx) => { const g = ctx.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, "#8FB6E0"); g.addColorStop(0.42, "#E6EEF5"); g.addColorStop(0.5, "#F3EDE2"); g.addColorStop(0.56, "#8C857A"); g.addColorStop(1, "#4A463F"); ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 256); });
   env.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide })));
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(30, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   panel.position.set(-20, 30, 20); panel.lookAt(0, 0, 0); env.add(panel);
@@ -642,34 +642,50 @@ function paintRoomLabel(L) {
 }
 
 const _v = new THREE.Vector3();
+// ask for the size once per round: measuring again after every moved card makes the browser lay out the whole page each time
+let stageW = 0, stageH = 0;
 function project(worldPos) {
   _v.copy(worldPos).project(camera);
-  const w = stage.clientWidth, h = stage.clientHeight;
+  const w = stageW, h = stageH;
   return { x: (_v.x + 1) / 2 * w, y: (1 - _v.y) / 2 * h, ok: _v.z < 1 && _v.z > -1 && Math.abs(_v.x) < 1.15 && Math.abs(_v.y) < 1.15 };
 }
 
+const over = (q, x, y, L, gap = 0) => Math.abs(q.x - (x + L.w / 2)) < (q.w + L.w) / 2 + gap && Math.abs(q.y - (y + L.h / 2)) < (q.h + L.h) / 2 + gap;
 function layoutLabels(snap = false) {
   const O = app.office;
   if (!O) return;
-  const w = stage.clientWidth, h = stage.clientHeight;
+  const w = stageW = stage.clientWidth, h = stageH = stage.clientHeight;
   const walk = app.view.cam === "walk";
-  const placed = [], compact = app.view.floor === "all";
+  const placed = [], compact = app.view.floor === "all", board = score.cover(project), bx0 = Math.min(...board.map((q) => q.x - q.w / 2)), bx1 = Math.max(...board.map((q) => q.x + q.w / 2));
   if (labelsEl.classList.contains("compact") !== compact) { labelsEl.classList.toggle("compact", compact); for (const L of roomLabels) L.w = 0; }
-  // room labels first (fixed), then the pills around them
-  for (const L of roomLabels) {
-    const f = O.floors[L.floor];
-    const isFloorLbl = L.el.classList.contains("floor");
+  const panels = [...document.querySelectorAll("#floorBar, #board:not(.hidden), #recBadge:not(.hidden), #emptyBanner:not(.hidden)")].map((el) => {
+    const r = el.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+    return { x: r.left - sr.left + r.width / 2, y: r.top - sr.top + r.height / 2, w: r.width + 8, h: r.height + 8 };
+  });
+  // floor names first, because they only make sense next to their own floor; then the rooms, then the pills around them
+  const isFloor = (L) => L.el.classList.contains("floor");
+  for (const L of [...roomLabels.filter(isFloor), ...roomLabels.filter((L) => !isFloor(L))]) {
+    const f = O.floors[L.floor], isFloorLbl = isFloor(L);
     const show = f.cur.vis > 0.6 && !walk && (app.view.floor === "all" || app.view.floor === L.floor) && !(isFloorLbl && app.view.floor !== "all") && !(isFloorLbl && app.view.roof) && !(app.view.floor === "all" && L.minor) && !(L.indoor && app.view.roof);
     const p = show ? project(f.group.localToWorld(_tmp.copy(L.pos))) : null;
     if (!p || !p.ok) { L.el.style.display = "none"; continue; }
     L.el.style.display = "";
     if (!L.w) { L.w = L.el.offsetWidth; L.h = L.el.offsetHeight; }
-    const x = isFloorLbl ? p.x - 8 : p.x - L.w / 2;
-    let y = p.y - L.h / 2;
-    for (let g = 0; g < 6; g++) {
-      const hit = placed.find((q) => Math.abs(q.x - (x + L.w / 2)) < (q.w + L.w) / 2 + 3 && Math.abs(q.y - (y + L.h / 2)) < (q.h + L.h) / 2 + 3);
-      if (!hit) break;
-      y = hit.y - hit.h / 2 - L.h - 4;
+    let x = isFloorLbl ? p.x - 8 : p.x - L.w / 2, y = p.y - L.h / 2;
+    const stack = (dir = -1) => {
+      for (let g = 0; g < 6; g++) {
+        const hit = placed.find((q) => over(q, x, y, L, 3));
+        if (!hit) break;
+        y = dir < 0 ? hit.y - hit.h / 2 - L.h - 4 : hit.y + hit.h / 2 + 4;
+      }
+    };
+    stack();
+    // never over the numbers on the scoreboard: next to it instead, on the side where the label already was, but not under a panel
+    if (board.some((q) => over(q, x, y, L))) {
+      const left = x + L.w / 2 < (bx0 + bx1) / 2, beside = left ? bx0 - L.w - 8 : bx1 + 8, y0 = p.y - L.h / 2;
+      const edge = left ? Math.max(8, ...panels.filter((q) => q.x < w / 2 && Math.abs(q.y - p.y) < (q.h + L.h) / 2).map((q) => q.x + q.w / 2 + 4)) : beside;
+      const fits = [[beside, -1], [edge, -1], [edge, 1]].some(([nx, dir]) => { x = nx; y = y0; stack(dir); return Math.abs(y - y0) < (isFloorLbl ? 40 : 70) && ![...board, ...panels, ...placed].some((q) => over(q, x, y, L)); });
+      if (!fits) { L.el.style.display = "none"; continue; }      // too crowded, or too far from its own floor: the floor buttons name it as well
     }
     L.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     placed.push({ x: x + L.w / 2, y: y + L.h / 2, w: L.w, h: L.h, fixed: true });
@@ -700,11 +716,7 @@ function layoutLabels(snap = false) {
   list.sort((a, b) => b.ay - a.ay || a.ax - b.ax);
   const G = 4;
   const topMin = app.mode === "replay" ? 128 : 64;
-  const blocked = [...document.querySelectorAll("#floorBar, #board:not(.hidden), #recBadge:not(.hidden), #emptyBanner:not(.hidden)")].map((el) => {
-    const r = el.getBoundingClientRect(), sr = stage.getBoundingClientRect();
-    return { x: r.left - sr.left + r.width / 2, y: r.top - sr.top + r.height / 2, w: r.width + 8, h: r.height + 8 };
-  });
-  blocked.push(...score.cover(project));
+  const blocked = [...panels, ...board];
   const free = (x, y, w, hh) => !placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + G && Math.abs(p.y - y) < (p.h + hh) / 2 + G)
     && !blocked.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 && Math.abs(p.y - y) < (p.h + hh) / 2);
   for (const it of list) {
@@ -1125,6 +1137,7 @@ function tick(now) {
   app.clock = now / 1000;
   const sm = speedMul();
   if (O_) app.travel.update(dt, app.agents.values(), sm, [...app.agents.values()].some((x) => x.trip?.kind === "lift" && hurry(x)));
+  const tall = 1.8 * renderer.domElement.clientHeight / (2 * Math.tan(camera.fov * Math.PI / 360));
   for (const ag of app.agents.values()) {
     if (ag.trip) travelTick(ag, (hurry(ag) ? 4.6 : 1.7) * sm * dt);
     else if (ag.path.length) {
@@ -1153,6 +1166,10 @@ function tick(now) {
     r.rotation.y = ag.rot;
     r.scale.setScalar((easeInOut(ag.pop) * 0.999 + 0.001) * ag.scale);
     ag.ch.setSelected(app.selected === ag.id);
+    ag.ch.setGround(ag.trip ? 0 : ag.y / ag.scale, ag.brk && !ag.path.length && ag.spot.pose === "lie");
+    // far away (smaller than about 120 pixels) the lighter version is enough
+    const px = r.scale.y * tall / Math.max(0.5, camera.position.distanceTo(r.getWorldPosition(_tmp)));
+    if (px > 130) ag.ch.setDetail(true); else if (px < 110) ag.ch.setDetail(false);
     ag.ch.update(dt, poseOf(ag));
   }
   if (arrived) refreshVisuals();
@@ -1202,7 +1219,7 @@ function drawScore(t) {
   const st = app.live; if (!st) return;
   const c = st.counts, stats = st.stats?.total ? st.stats : null, live = {};
   if (stats) { const part = new Map(stats.projects.map((p) => [p.id, p.part])); for (const b of st.board) if (b.active) { const p = part.get(b.id) || "Other"; live[p] = (live[p] || 0) + b.active; } }
-  score.draw({ active: c.active, projects: c.projects_active, cloud: c.cloud_active || 0, idle: c.idle, waiting: c.waiting, clock: fmtHM(nowSec()), page: Math.floor(t / 14) % 3, stats: stats && { total: stats.total, parts: stats.parts, compare: stats.compare, factor: stats.factor }, live });
+  score.draw({ active: c.active, projects: c.projects_active, cloud: c.cloud_active || 0, idle: c.idle, waiting: c.waiting, clock: fmtHM(nowSec()), page: Math.floor(t / 14) % 2, stats: stats && { total: stats.total, parts: stats.parts, compare: stats.compare, factor: stats.factor }, live });
 }
 function ambient(t, dt) {
   drawScore(t);

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.12.0
+
+**New look**
+
+- The agents are androids now: Claude white with orange, Codex steel with cobalt, bots in a colour and head shape of their own. Status shows as light in face, chest and back: green works, amber waits for you, blue is on a break.
+- All poses and movements are new, with real elbows and knees.
+- The scoreboard is 42 metres wide. Left what happens now, middle what got done, right the comparison and the categories in turn. One block per agent at the bottom, so you can count from far away.
+- Trees, hedges and plants with real leaves, new floors, furniture, light and clouds, and electric cars of our own design.
+- Everything is still drawn in code. There are no model or image files to download.
+
+**Changed**
+
+- Less work per frame: a figure is one draw call instead of dozens, with a simpler version far away, and the page size is measured once per frame.
+- Project labels no longer cover the numbers on the scoreboard.
+- Files are served with a fixed list of content types.
+
+**Update**: `git pull`, start the office again and reload the page. Your settings and `data/` stay as they are.
+
 ## 0.11.0
 
 **New**

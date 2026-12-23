@@ -3,6 +3,8 @@
 import * as THREE from "three";
 import { C, rbox, cyl, sphere, mesh, cylGeo, damp } from "./kit.js";
 import { t as tt } from "./i18n.js";
+import { skiUp, WALL_T } from "./poses.js";
+import { bambooLeaves } from "./greenery.js";
 import { floorSurface, plant, signPlane, signTex, textures } from "./building.js";
 
 const R = Math.PI / 2, L = -Math.PI / 2, BACK = Math.PI;
@@ -75,7 +77,6 @@ function rope(t) {
   if (c < 12) { const x = lerp(PULL.a, PULL.b, ease((c - 7.2) / 4.8)); return { x, p: x - 1, rot: R, do: "push" }; }
   return { x: PULL.b, p: lerp(PULL.b - 1, PULL.x, (c - 12) / 3), rot: c < 14.7 ? L : R, do: "stride" };
 }
-export const WALL_T = 2.4;                            // length of one wall ball; 0 to 0.9 is the squat, then the throw
 
 export function buildGym(parent, S, colliders) {
   const g = new THREE.Group(); parent.add(g);
@@ -87,7 +88,7 @@ export function buildGym(parent, S, colliders) {
     for (const s of [-1, 1]) rbox(g, w, 0.006, 0.05, white, x, 0.04, z + s * 0.6, { r: 0.002, ...no });
     for (const s of [-1, 1]) rbox(g, 0.07, 0.006, 1.2, yellow, x + s * (w / 2 - 0.3), 0.04, z, { r: 0.002, ...no });
   }
-  rbox(g, 2.9, 0.03, 1.2, S.get("#7C3AED", { rough: 0.9 }), 27.9, 0.028, BURPEE.z, { r: 0.012, ...no });
+  rbox(g, 2.9, 0.03, 1.2, S.get("#5B4A7A", { rough: 0.95 }), 27.9, 0.028, BURPEE.z, { r: 0.012, ...no });
   for (const x of [BURPEE.x, BURPEE.b]) rbox(g, 0.05, 0.006, 1.1, white, x, 0.058, BURPEE.z, { r: 0.002, ...no });
 
   // ski machine: post with a flywheel at the top and two handles
@@ -161,7 +162,6 @@ export function buildGym(parent, S, colliders) {
   }
   return { moving, update, label: new THREE.Vector3(22.6, 4.3, 11.4), center: new THREE.Vector3(22.6, 0.6, 15.4) };
 }
-export const skiUp = (t) => { const c = (t * 0.52) % 1; return c < 0.4 ? 1 - ease(c / 0.4) : ease((c - 0.4) / 0.6); };
 
 export function buildYoga(parent, S, colliders) {
   const g = new THREE.Group(); parent.add(g);
@@ -179,8 +179,8 @@ export function buildYoga(parent, S, colliders) {
   for (let i = 0; i < 22; i++) {
     const z = 12.4 + i * 0.34, h = 1.7 + (i * 7 % 5) * 0.16, x = 29.85 + (i % 2 ? 0.08 : -0.08);
     cyl(g, 0.03, 0.035, h, S.get(i % 3 ? "#8FB85C" : "#A9C76B", { rough: 0.7 }), x, 0.38, z, { seg: 8 });
-    for (let q = 0; q < 2; q++) { const l = sphere(g, 0.17, S.get(q ? "#5FA552" : "#74B85F", { rough: 0.9 }), x + (q ? 0.13 : -0.12), 0.38 + h * (0.72 + q * 0.24), z + (q ? 0.08 : -0.07), { ws: 8, hs: 6 }); l.scale.set(1, 0.35, 0.5); l.rotation.y = i * 1.3 + q; }
   }
+  bambooLeaves(g, S, 29.85, 0.38, 12.4, 19.6);
   colliders.push([29.6, 30.1, 12.2, 19.8]);
   // wooden gate with name and cloths
   for (const x of [31.0, 36.4]) rbox(g, 0.14, 2.9, 0.14, wood, x, 0, 11.75, { r: 0.03 });

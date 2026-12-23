@@ -1,6 +1,7 @@
 // Agents Office · Light and sky follow the real time in the configured time zone (?hour=21 forces a moment, handy for a demo).
 import * as THREE from "three";
 import { TZ } from "./i18n.js";
+import { canvasTex } from "./kit.js";
 
 const KEYS = [ // hour, sky top, sky bottom, sun, sun strength, hemi, dark (0..1)
   [0, "#0B1230", "#24305C", "#9DB4FF", 0.75, 0.75, 1], [5.5, "#1B2550", "#6E5A86", "#C9B8FF", 0.8, 0.8, 0.85], [7.5, "#7FB0E0", "#FFD9B0", "#FFD2A0", 2.4, 0.85, 0.2],
@@ -23,9 +24,9 @@ export function createSky({ scene, stage, renderer, hemi, sun, fill }) {
     const A = KEYS[i], B = KEYS[Math.min(i + 1, KEYS.length - 1)], k = B[0] > A[0] ? (h - A[0]) / (B[0] - A[0]) : 0;
     dark = A[6] + (B[6] - A[6]) * k;
     stage.style.setProperty("--sky-top", mix(A[1], B[1], k)); stage.style.setProperty("--sky-low", mix(A[2], B[2], k)); stage.style.setProperty("--stars", dark.toFixed(2));
-    sun.color.set(A[3]).lerp(b.set(B[3]), k); sun.intensity = A[4] + (B[4] - A[4]) * k;
-    hemi.intensity = A[5] + (B[5] - A[5]) * k; fill.intensity = 0.55 - dark * 0.2;
-    scene.environmentIntensity = 0.45 - dark * 0.2;
+    sun.color.set(A[3]).lerp(b.set(B[3]), k); sun.intensity = (A[4] + (B[4] - A[4]) * k) * (1.18 - dark * 0.18);
+    hemi.intensity = (A[5] + (B[5] - A[5]) * k) * (0.5 + dark * 0.45); fill.intensity = 0.55 - dark * 0.2;
+    scene.environmentIntensity = 0.62 - dark * 0.36;
     renderer.toneMappingExposure = 1.04 - dark * 0.02;
     const day = Math.min(1, Math.max(0, (h - 7) / 12)); // the sun moves from left to right
     sun.position.set(-26 + day * 40, 40 - Math.abs(day - 0.5) * 16, 30);
@@ -33,12 +34,17 @@ export function createSky({ scene, stage, renderer, hemi, sun, fill }) {
   }
   // clouds behind and beside the model
   const clouds = new THREE.Group(); clouds.userData.mats = [];
-  const geo = new THREE.SphereGeometry(1, 16, 12);
+  const puff = canvasTex(512, 256, (ctx, w, h) => {
+    let q = 5; const R = () => (q = (q * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 230; i++) {
+      const u = R() * 2 - 1, hump = 0.35 + 0.65 * Math.abs(Math.sin(u * 4.1 + 1)), top = (1 - u * u) * h * 0.46 * hump, x = w / 2 + u * w * 0.36, k = R(), y = h * 0.7 - k * top, r = 14 + R() * 30 * (1.15 - Math.abs(u));
+      const l = 214 + k * 41 | 0, g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${l},${Math.min(255, l + 5)},${Math.min(255, l + 12)},.3)`); g.addColorStop(1, `rgba(${l},${Math.min(255, l + 5)},${Math.min(255, l + 12)},0)`); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  });
   for (let i = 0; i < 6; i++) {
-    const m = new THREE.MeshStandardMaterial({ color: "#FFFFFF", roughness: 1, transparent: true, opacity: 0.9 }); clouds.userData.mats.push(m);
-    const c = new THREE.Group();
-    [[0, 0, 0, 1.6], [1.7, -0.2, 0.2, 1.2], [-1.7, -0.25, 0, 1.15], [0.7, 0.7, -0.2, 1.1], [2.8, -0.45, 0, 0.75]].forEach(([x, y, z, s]) => { const p = new THREE.Mesh(geo, m); p.position.set(x, y, z); p.scale.set(s * 1.25, s * 0.8, s); c.add(p); });
-    c.position.set(-40 + i * 17, 13 + (i * 5) % 9, -34 - (i % 3) * 5); c.scale.setScalar(0.9 + (i % 3) * 0.35); c.userData.v = 0.22 + (i % 3) * 0.1; clouds.add(c);
+    const m = new THREE.SpriteMaterial({ map: puff, transparent: true, opacity: 0.9, depthWrite: false }); clouds.userData.mats.push(m);
+    const c = new THREE.Sprite(m); c.scale.set(13 + (i % 3) * 5, 6 + (i % 3) * 2, 1);
+    c.position.set(-40 + i * 17, 13 + (i * 5) % 9, -34 - (i % 3) * 5); c.userData.v = 0.22 + (i % 3) * 0.1; clouds.add(c);
   }
   scene.add(clouds);
   apply();

@@ -6,6 +6,8 @@ Agents Office reads the log files that Claude Code and Codex already keep on you
 
 ![The office with invented sample projects](docs/images/office.jpg)
 
+![Claude in orange waiting for you, Codex in blue at work, and a bot on a break in the yoga space](docs/images/agents.jpg)
+
 Everything runs on your own computer. No account, no cloud, no packages to install.
 
 ## Try it in one minute
@@ -55,7 +57,7 @@ The thinking behind it, with what every number does and does not prove, is in **
 
 ## What is proven and what is not
 
-This is version 0.11; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
+This is version 0.12; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
 
 - live status (working, waiting, idle)
 - hours and time savings

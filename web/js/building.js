@@ -2,6 +2,9 @@
 // Local coordinates per floor: x = width (left→right), z = depth (back → front = +z), y = up.
 import * as THREE from "three";
 import { C, MatScope, hash, rbox, box, cyl, sphere, mesh, rboxGeo, planeGeo, cylGeo, sphereGeo, canvasTex, roundRect, fitText, FONT, glowSprite, bakeStatic } from "./kit.js";
+import { tube } from "./shapes.js";
+import { buildCars } from "./cars.js";
+import { hedge, plant, shrubs, tallPlant, tree } from "./greenery.js";
 import { BAR_STOOLS, HIGH_TABLES, LONG_TABLE, LOUNGERS, TERRACE_TABLES, stoolsAround, indoorSeats } from "./breaks.js";
 import { buildGarden } from "./garden.js";
 import { buildConnect, STAIR } from "./connect.js";
@@ -19,46 +22,44 @@ const trunc = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, 
 let TEX = null;
 export function textures() {
   if (TEX) return TEX;
-  const planks = canvasTex(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = "#F1E4CF"; ctx.fillRect(0, 0, w, h);
-    const rows = 8, rh = h / rows;
+  const R = (() => { let q = 7; return () => (q = (q * 16807) % 2147483647) / 2147483647; })();
+  const speck = (ctx, w, h, n, tones, a, b) => { for (let i = 0; i < n; i++) { ctx.fillStyle = tones[i % tones.length]; const r = a + R() * (b - a); ctx.fillRect(R() * w, R() * h, r, r); } };
+  const boards = (w, h, rows, hue, sat, lum, spread, gap) => canvasTex(w, h, (ctx) => {
+    const rh = h / rows;
     for (let r = 0; r < rows; r++) {
-      let x = -((r * 137) % 300);
+      let x = -R() * w * 0.4; const first = x;
       while (x < w) {
-        const len = 220 + ((r * 31 + x) % 140);
-        const l = 88 + ((r * 7 + Math.abs(x)) % 9);
-        ctx.fillStyle = `hsl(${31 + (r % 3)}, 50%, ${l - 9}%)`; ctx.fillRect(x + 1, r * rh + 1, len - 2, rh - 2);
-        ctx.strokeStyle = "rgba(160,120,80,.10)"; ctx.lineWidth = 1;
-        for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + 8, r * rh + 10 + k * 18); ctx.bezierCurveTo(x + len * 0.3, r * rh + 6 + k * 18, x + len * 0.6, r * rh + 16 + k * 18, x + len - 8, r * rh + 9 + k * 18); ctx.stroke(); }
-        x += len;
+        const len = w * (0.34 + R() * 0.22), l = lum + (R() - 0.5) * spread, end = x + len > w * 0.9 ? w : x + len;
+        ctx.fillStyle = `hsl(${hue + R() * 6 - 3},${sat + R() * 6 - 3}%,${l}%)`; ctx.fillRect(x, r * rh, end - x, rh);
+        ctx.save(); ctx.beginPath(); ctx.rect(x, r * rh, end - x, rh); ctx.clip();
+        for (let k = 0; k < 12; k++) { ctx.strokeStyle = `hsla(${hue - 6},${sat}%,${l - 14 - R() * 10}%,${0.1 + R() * 0.16})`; ctx.lineWidth = 0.6 + R() * 1.4; const y = r * rh + R() * rh, d = (R() - 0.5) * rh * 0.3; ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x + len * 0.3, y + d, x + len * 0.6, y - d, x + len, y + d * 0.5); ctx.stroke(); }
+        ctx.restore();
+        ctx.fillStyle = gap; ctx.fillRect(end - 1, r * rh, 1.6, rh); x = end;
       }
-      ctx.fillStyle = "rgba(140,100,60,.16)"; ctx.fillRect(0, r * rh, w, 1.5);
+      ctx.fillStyle = gap; ctx.fillRect(0, r * rh, w, 1.6);
     }
-  }, { repeat: [1, 1] });
-  const tiles = canvasTex(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = "#F3EEE7"; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = "#EAE3D9";
-    ctx.fillRect(0, 0, w / 2, h / 2); ctx.fillRect(w / 2, h / 2, w / 2, h / 2);
-    ctx.strokeStyle = "rgba(160,145,125,.35)"; ctx.lineWidth = 2;
-    ctx.strokeRect(0, 0, w / 2, h / 2); ctx.strokeRect(w / 2, h / 2, w / 2, h / 2); ctx.strokeRect(w / 2, 0, w / 2, h / 2); ctx.strokeRect(0, h / 2, w / 2, h / 2);
   });
-  const carpet = canvasTex(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = "#E9E4DC"; ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 900; i++) { ctx.fillStyle = `rgba(${120 + (i % 40)},${110 + (i % 30)},${100},.06)`; ctx.fillRect((i * 37) % w, (i * 61) % h, 2, 2); }
+  const planks = boards(1024, 1024, 14, 32, 31, 68, 9, "rgba(70,48,28,.5)");
+  const deck = boards(512, 512, 8, 24, 27, 45, 8, "rgba(25,16,10,.85)");
+  const stoneTex = (n, tone, joint) => canvasTex(512, 512, (ctx, w, h) => {
+    const q = w / n; ctx.fillStyle = joint; ctx.fillRect(0, 0, w, h);
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { ctx.fillStyle = `hsl(${tone[0]},${tone[1]}%,${tone[2] + R() * 4 - 2}%)`; ctx.fillRect(a * q + 1.2, b * q + 1.2, q - 2.4, q - 2.4); }
+    speck(ctx, w, h, 5200, ["rgba(60,55,50,.07)", "rgba(255,255,255,.10)", "rgba(90,80,70,.06)"], 1, 3.4);
   });
-  const deck = canvasTex(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = "#C8925F"; ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 8; i++) { ctx.fillStyle = `hsl(28, 45%, ${50 + (i % 3) * 3}%)`; ctx.fillRect(0, i * 32 + 2, w, 28); }
+  const tiles = stoneTex(2, [36, 9, 82], "#A8A299");
+  const carpet = canvasTex(256, 256, (ctx, w, h) => { ctx.fillStyle = "#B9B5AE"; ctx.fillRect(0, 0, w, h); speck(ctx, w, h, 12000, ["rgba(70,68,66,.16)", "rgba(240,236,228,.2)", "rgba(110,104,98,.16)"], 1, 2.2); });
+  // outside: mown grass, large concrete tiles and asphalt
+  const lawn = canvasTex(1024, 1024, (ctx, w, h) => {
+    ctx.fillStyle = "#6C8449"; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) { const x = R() * w, y = R() * h, r = 50 + R() * 130, g = ctx.createRadialGradient(x, y, 0, x, y, r), c = i % 2 ? "118,138,76" : "82,108,58"; g.addColorStop(0, `rgba(${c},.22)`); g.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = g; for (const dx of [0, -w, w]) for (const dy of [0, -h, h]) { ctx.save(); ctx.translate(dx, dy); ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.restore(); } }
+    for (let i = 0; i < 26000; i++) { const x = R() * w, y = R() * h, l = 4 + R() * 7; ctx.strokeStyle = ["rgba(52,74,34,.4)", "rgba(150,170,98,.34)", "rgba(90,116,58,.45)", "rgba(178,182,116,.2)"][i % 4]; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (R() - 0.5) * 5, y - l); ctx.stroke(); }
   });
-  // outside: grass and paving
-  const lawn = canvasTex(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = "#8CC27C"; ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2600; i++) { const x = (i * 97.3) % w, y = (i * 61.7 + i * i * 0.013) % h; ctx.fillStyle = ["rgba(60,120,60,.16)", "rgba(210,235,160,.2)", "rgba(40,100,55,.12)"][i % 3]; ctx.fillRect(x, y, 1.6, 4 + (i % 4)); }
+  const paving = canvasTex(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = "#918C84"; ctx.fillRect(0, 0, w, h);
+    for (let r = 0; r < 4; r++) for (let c = -1; c < 2; c++) { ctx.fillStyle = `hsl(35,7%,${70 + R() * 5}%)`; ctx.fillRect(c * 256 + (r % 2) * 128 + 1.5, r * 128 + 1.5, 253, 125); }
+    speck(ctx, w, h, 7000, ["rgba(50,48,45,.09)", "rgba(255,255,255,.12)", "rgba(100,92,84,.08)"], 1, 3);
   });
-  const paving = canvasTex(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = "#C9C0B2"; ctx.fillRect(0, 0, w, h);
-    for (let r = 0; r < 4; r++) for (let c = -1; c < 3; c++) { ctx.fillStyle = `hsl(36, 20%, ${83 + ((r * 5 + c * 3 + 9) % 5)}%)`; ctx.fillRect(c * 128 + (r % 2) * 64 + 2, r * 64 + 2, 124, 60); }
-  });
+  const asphalt = canvasTex(512, 512, (ctx, w, h) => { ctx.fillStyle = "#46494D"; ctx.fillRect(0, 0, w, h); speck(ctx, w, h, 16000, ["rgba(20,20,22,.3)", "rgba(150,150,150,.16)", "rgba(90,92,96,.25)"], 1, 2.6); });
   const code = canvasTex(256, 160, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, w, h); g.addColorStop(0, "#14223A"); g.addColorStop(1, "#0B1424");
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
@@ -77,57 +78,38 @@ export function textures() {
     ctx.stroke();
     ctx.fillStyle = "rgba(45,212,191,.25)"; for (let i = 0; i < 8; i++) ctx.fillRect(16 + i * 29, 130 - (i * 13 % 40), 18, 30 + (i * 13 % 40));
   });
-  TEX = { planks, tiles, carpet, deck, lawn, paving, code, botScreen };
+  TEX = { planks, tiles, carpet, deck, lawn, paving, asphalt, code, botScreen };
   return TEX;
 }
 function texRepeat(t, rx, ry) { const c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(rx, ry); c.needsUpdate = true; return c; }
 
 // ------------------------------------------------------------------ furniture
-export function plant(g, S, x, z, s = 1, seed = 0, pot = "white") {
-  const p = new THREE.Group(); p.position.set(x, 0, z); p.scale.setScalar(s); g.add(p);
-  const potM = pot === "terra" ? S.get("#D9825B", { rough: 0.8 }) : S.get("#F8FAFC", { rough: 0.35 });
-  cyl(p, 0.2, 0.15, 0.42, potM, 0, 0, 0, { seg: 18 });
-  cyl(p, 0.185, 0.185, 0.03, S.get("#6B4F3A", { rough: 1 }), 0, 0.4, 0);
-  const greens = ["#4CAF6A", "#3E9A5C", "#5FBF7A", "#2F855A"];
-  const n = 5 + (seed % 3);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + seed, r = i === 0 ? 0 : 0.14;
-    sphere(p, 0.17 + ((seed + i) % 3) * 0.03, S.get(greens[(i + seed) % 4], { rough: 0.75 }), Math.cos(a) * r, 0.62 + (i === 0 ? 0.22 : ((i * 7) % 3) * 0.08), Math.sin(a) * r, { ws: 14, hs: 10 });
-  }
-  return p;
-}
-
-function tallPlant(g, S, x, z, seed = 0) {
-  const p = new THREE.Group(); p.position.set(x, 0, z); g.add(p);
-  cyl(p, 0.24, 0.19, 0.55, S.get("#334155", { rough: 0.5 }), 0, 0, 0, { seg: 18 });
-  cyl(p, 0.025, 0.03, 0.9, S.get("#7C5A3C"), 0, 0.5, 0, { seg: 8 });
-  const greens = ["#3E9A5C", "#4CAF6A", "#2F855A"];
-  for (let i = 0; i < 6; i++) {
-    const a = i * 1.1 + seed;
-    sphere(p, 0.24, S.get(greens[i % 3], { rough: 0.8 }), Math.cos(a) * 0.18, 1.35 + (i % 3) * 0.17, Math.sin(a) * 0.18, { ws: 14, hs: 10 });
-  }
-  return p;
-}
-
 export function chair(g, S, x, z, ry, acc) {
   const c = new THREE.Group(); c.position.set(x, 0, z); c.rotation.y = ry; g.add(c);
-  const dark = S.get("#334155", { rough: 0.5 });
-  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; rbox(c, 0.05, 0.04, 0.3, dark, Math.sin(a) * 0.14, 0.03, Math.cos(a) * 0.14, { r: 0.015, ry: a }); }
-  cyl(c, 0.025, 0.025, 0.36, S.get("#94A3B8", { metal: 0.6, rough: 0.3 }), 0, 0.06, 0, { seg: 10 });
-  rbox(c, 0.5, 0.09, 0.48, S.get(acc, { rough: 0.7 }), 0, 0.4, 0, { r: 0.04 });
-  rbox(c, 0.48, 0.52, 0.08, S.get(acc, { rough: 0.7 }), 0, 0.55, -0.24, { r: 0.04 });
+  const dark = S.get("#23272C", { rough: 0.45 }), steel = S.get("#A7ADB3", { metal: 0.85, rough: 0.28 }), cloth = S.get("#2E3338", { rough: 0.95 }), hue = S.get(acc, { rough: 0.85 });
+  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; rbox(c, 0.035, 0.03, 0.3, steel, Math.sin(a) * 0.15, 0.06, Math.cos(a) * 0.15, { r: 0.012, ry: a }); mesh(c, cylGeo(0.028, 0.028, 0.03, 10), dark, Math.sin(a) * 0.29, 0.028, Math.cos(a) * 0.29).rotation.set(0, a, Math.PI / 2); }
+  cyl(c, 0.024, 0.024, 0.3, steel, 0, 0.08, 0, { seg: 10 }); rbox(c, 0.2, 0.05, 0.24, dark, 0, 0.36, 0, { r: 0.02 });
+  rbox(c, 0.48, 0.07, 0.47, hue, 0, 0.41, 0, { r: 0.034 });
+  // slightly curved back in a thin frame
+  mesh(c, backGeo(), cloth, 0, 0.56, -0.02); mesh(c, frameGeo(), dark, 0, 0.56, -0.02);
+  rbox(c, 0.05, 0.3, 0.025, dark, 0, 0.38, -0.27, { r: 0.012 });
+  for (const s of [-1, 1]) { rbox(c, 0.03, 0.2, 0.04, dark, s * 0.265, 0.42, -0.03, { r: 0.012 }); rbox(c, 0.065, 0.022, 0.25, dark, s * 0.265, 0.62, 0, { r: 0.01 }); }
   return c;
 }
+let BACK = null, FRAME = null;
+const bend = (u) => -0.255 + (1 - Math.cos(u * 0.75)) * 0.36;   // the back rest follows the back
+const backGeo = () => BACK ||= Object.assign((() => { const g = new THREE.BoxGeometry(0.42, 0.5, 0.022, 8, 4, 1), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const u = P.getX(i) / 0.21, y = P.getY(i) + 0.25; P.setXYZ(i, P.getX(i) * (1 - y * 0.12), y, P.getZ(i) + bend(u) + Math.sin(y * 5) * 0.02 - y * 0.06); } g.computeVertexNormals(); return g; })(), { userData: { shared: true } });
+const frameGeo = () => FRAME ||= Object.assign(tube([...Array(9)].map((_, i) => { const u = i / 4 - 1; return [u * 0.215 * 0.94, 0.5, bend(u) - 0.02]; }).concat([[0.222, 0.25, bend(1) + 0.004], [0.2, 0.0, bend(1)], [0, -0.005, bend(0)], [-0.2, 0.0, bend(-1)], [-0.222, 0.25, bend(-1) + 0.004], [-0.215 * 0.94, 0.5, bend(-1) - 0.02]]), 0.012, 40, 5), { userData: { shared: true } });
 
 // Desk; screen at the "back" (−z local), person sits at +z. Returns the screen.
 export function desk(g, S, x, z, ry, w = 1.5, d = 0.75, o = {}) {
   const dk = new THREE.Group(); dk.position.set(x, 0, z); dk.rotation.y = ry; g.add(dk);
   const top = S.get(o.top || (o.director ? "#E3B07F" : C.woodL), { rough: 0.55 });
-  rbox(dk, w, 0.05, d, top, 0, 0.7, 0, { r: 0.02 });
-  const legM = S.get("#475569", { rough: 0.4, metal: 0.3 });
-  for (const sx of [-1, 1]) rbox(dk, 0.05, 0.7, d - 0.12, legM, sx * (w / 2 - 0.08), 0, 0, { r: 0.02 });
-  rbox(dk, w - 0.25, 0.35, 0.03, S.get(o.front || (o.director ? C.accent : C.woodD), { rough: 0.6 }), 0, 0.3, -d / 2 + 0.08, { r: 0.012 });
-  if (o.director) rbox(dk, w, 0.04, 0.03, S.get(C.accent, { rough: 0.4 }), 0, 0.68, d / 2 - 0.01, { r: 0.01 });
+  rbox(dk, w, 0.035, d, top, 0, 0.715, 0, { r: 0.008 });
+  const legM = S.get("#1F2328", { rough: 0.42, metal: 0.4 });
+  for (const sx of [-1, 1]) { for (const sz of [-1, 1]) rbox(dk, 0.045, 0.7, 0.045, legM, sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.07), { r: 0.008 }); rbox(dk, 0.045, 0.03, d - 0.16, legM, sx * (w / 2 - 0.06), 0.67, 0, { r: 0.006 }); }
+  rbox(dk, w - 0.2, 0.3, 0.02, S.get(o.front || (o.director ? C.orange : "#8E9499"), { rough: 0.9 }), 0, 0.3, -d / 2 + 0.08, { r: 0.012 });
+  if (o.director) rbox(dk, w, 0.04, 0.03, S.get(C.orange, { rough: 0.4 }), 0, 0.68, d / 2 - 0.01, { r: 0.01 });
   const screens = [];
   const monN = o.dual ? 2 : 1;
   for (let i = 0; i < monN; i++) {
@@ -136,10 +118,10 @@ export function desk(g, S, x, z, ry, w = 1.5, d = 0.75, o = {}) {
     const mon = new THREE.Group(); mon.position.set(mx, 0.75, -d / 2 + 0.2); mon.rotation.y = ang; dk.add(mon);
     rbox(mon, 0.22, 0.02, 0.16, legM, 0, 0, 0, { r: 0.008 });
     rbox(mon, 0.04, 0.2, 0.03, legM, 0, 0.01, -0.02, { r: 0.012 });
-    rbox(mon, 0.6, 0.38, 0.035, S.get("#1E293B", { rough: 0.35 }), 0, 0.17, 0, { r: 0.02 });
+    rbox(mon, 0.58, 0.355, 0.022, S.get("#15181C", { rough: 0.3 }), 0, 0.183, 0.005, { r: 0.008 });
     const scr = new THREE.Mesh(planeGeo(0.55, 0.33), S.get("#1E293B", { rough: 0.3 }));
     scr.position.set(0, 0.36, 0.019); scr.userData.dyn = true; mon.add(scr);
-    const glow = glowSprite(o.glow || C.accentL, 1.0, 0); glow.position.set(0, 0.36, 0.12); mon.add(glow);
+    const glow = glowSprite(o.glow || "#FDBA74", 1.0, 0); glow.position.set(0, 0.36, 0.12); mon.add(glow);
     screens.push({ screen: scr, glow });
   }
   if (!o.gear) {
@@ -189,7 +171,7 @@ function archiveTable(g, S, x, z, w = 2.0, d = 0.95, seed = 0) {
   cyl(t, 0.08, 0.1, 0.03, S.get("#334155"), w / 2 - 0.25, 0.78, -0.2, { seg: 14 });
   const arm = cyl(t, 0.012, 0.012, 0.45, S.get("#334155"), w / 2 - 0.25, 0.8, -0.2, { seg: 6 });
   arm.rotation.z = 0.3;
-  const shade = mesh(t, cylGeo(0.05, 0.11, 0.12, 14), S.get(C.accent, { rough: 0.5 }), w / 2 - 0.36, 1.24, -0.2);
+  const shade = mesh(t, cylGeo(0.05, 0.11, 0.12, 14), S.get("#26292C", { rough: 0.45, metal: 0.4 }), w / 2 - 0.36, 1.24, -0.2);
   shade.rotation.z = -0.5;
   return t;
 }
@@ -247,14 +229,14 @@ export function drawBoard(board, st) {
 
 export function sofa(g, S, x, z, ry, w = 2.4, col = C.accent) {
   const s = new THREE.Group(); s.position.set(x, 0, z); s.rotation.y = ry; g.add(s);
-  const m = S.get(col, { rough: 0.85 }), m2 = S.get(new THREE.Color(col).offsetHSL(0, -0.05, 0.08).getStyle(), { rough: 0.85 });
-  for (const sx of [-1, 1]) cyl(s, 0.03, 0.03, 0.1, S.get("#334155"), sx * (w / 2 - 0.15), 0, 0.2, { seg: 8 });
-  rbox(s, w, 0.3, 0.9, m, 0, 0.1, 0, { r: 0.1 });
-  rbox(s, w, 0.55, 0.26, m, 0, 0.3, -0.33, { r: 0.12 });
-  for (const sx of [-1, 1]) rbox(s, 0.24, 0.42, 0.9, m, sx * (w / 2 - 0.12), 0.25, 0, { r: 0.11 });
-  const nc = Math.max(2, Math.round((w - 0.5) / 0.9));
-  for (let i = 0; i < nc; i++) rbox(s, (w - 0.5) / nc - 0.04, 0.14, 0.62, m2, -w / 2 + 0.25 + ((w - 0.5) / nc) * (i + 0.5), 0.38, 0.08, { r: 0.07 });
-  rbox(s, 0.42, 0.36, 0.14, S.get("#F8FAFC", { rough: 0.9 }), -w / 2 + 0.5, 0.5, -0.12, { r: 0.07, ry: 0.2 });
+  const base = new THREE.Color(col).offsetHSL(0, -0.22, -0.03), m = S.get(base.getStyle(), { rough: 0.95 }), m2 = S.get(base.clone().offsetHSL(0, -0.02, 0.035).getStyle(), { rough: 0.95 }), leg = S.get("#1F2328", { rough: 0.4, metal: 0.5 });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) rbox(s, 0.03, 0.13, 0.03, leg, sx * (w / 2 - 0.12), 0, sz * 0.36, { r: 0.005 });
+  rbox(s, w, 0.17, 0.88, m, 0, 0.12, 0, { r: 0.035 });
+  rbox(s, w, 0.42, 0.16, m, 0, 0.27, -0.36, { r: 0.045 });
+  for (const sx of [-1, 1]) rbox(s, 0.14, 0.32, 0.88, m, sx * (w / 2 - 0.07), 0.24, 0, { r: 0.045 });
+  const nc = Math.max(2, Math.round((w - 0.3) / 0.9)), cw = (w - 0.3) / nc;
+  for (let i = 0; i < nc; i++) { const cx = -w / 2 + 0.15 + cw * (i + 0.5); rbox(s, cw - 0.012, 0.17, 0.68, m2, cx, 0.28, 0.09, { r: 0.045 }); const b = rbox(s, cw - 0.02, 0.36, 0.17, m2, cx, 0.42, -0.2, { r: 0.06 }); b.rotation.x = -0.16; }
+  const k = rbox(s, 0.4, 0.38, 0.12, S.get("#D9D3C8", { rough: 1 }), -w / 2 + 0.42, 0.45, -0.03, { r: 0.055, ry: 0.25 }); k.rotation.x = -0.3;
   return s;
 }
 
@@ -388,7 +370,7 @@ function logoTex(w = 1024, h = 300, { bg = C.accent, fg = "#FFFFFF", sub = null 
 export function floorSurface(g, S, x0, x1, z0, z1, tex, color = "#FFFFFF", rep = 3, y = 0.004) {
   const w = x1 - x0, d = z1 - z0;
   const t = texRepeat(tex, w / rep, d / rep);
-  const m = new THREE.Mesh(planeGeo(w, d), S.own(new THREE.MeshStandardMaterial({ map: t, color: S.tone(color), roughness: 0.78 })));
+  const m = new THREE.Mesh(planeGeo(w, d), S.own(new THREE.MeshStandardMaterial({ map: t, color: S.tone(color), roughness: tex.userData.rough ?? 0.72 })));
   m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); m.receiveShadow = true;
   g.add(m);
   return m;
@@ -498,7 +480,7 @@ function projectRooms(g, S0, floorIdx, list, startIdx, minDesks, out, colliders,
     const z0 = -D / 2 + WT, z1 = CORR_Z;
     const fl = floorSurface(rg, S, x0 + (k === 0 ? WT : 0.03), x1 - (k === n - 1 ? WT : 0.03), z0, z1 - 0.03, textures().planks, studio ? "#6B4A3A" : "#FFFFFF", 2.4, 0.006);
     fl.userData.roomId = room?.id || null; fl.userData.pick = "room";
-    rug(rg, S, cx - 0.2, -4.4, rw - 1.6, 2.4, new THREE.Color(accent).lerp(new THREE.Color(studio ? "#1E1B2E" : "#FFFFFF"), 0.78).getStyle());
+    rug(rg, S, cx - 0.2, -4.4, rw - 1.6, 2.4, new THREE.Color(accent).lerp(new THREE.Color(studio ? "#1E1B2E" : "#A8A49C"), 0.86).getStyle());
     if (k > 0) glassPartition(g, S0, -D / 2 + WT, CORR_Z, x0, "z");
     glassPartition(g, S0, x0 + (k === 0 ? WT : 0), x1 - (k === n - 1 ? WT : 0), CORR_Z, "x", [cx - 0.65, cx + 0.65]);
     if (k > 0) colliders.push([x0 - 0.06, x0 + 0.06, -D / 2, CORR_Z]);
@@ -584,7 +566,7 @@ function groundFloor(g, S, bots, out, colliders, dimBots) {
   plant(rd, S, -1.5, -0.1, 0.5, 2).position.y = 1.06;
   colliders.push([-11.8, -8.0, -4.1, -3.1]);
   // lounge
-  rug(g, S, -12.2, 1.2, 4.2, 3.4, C.accentPale, true);
+  rug(g, S, -12.2, 1.2, 4.2, 3.4, "#BDB4A6", true);
   sofa(g, S, -14.0, 1.1, Math.PI / 2, 2.6, C.accent);
   sofa(g, S, -12.1, -0.85, 0, 2.2, "#0F766E");
   const ct = new THREE.Group(); ct.position.set(-12.2, 0, 1.2); g.add(ct);
@@ -622,7 +604,7 @@ function groundFloor(g, S, bots, out, colliders, dimBots) {
   });
   signPlane(g, S, menu, 2.0, 1.17, -3.25, 2.1, -D / 2 + WT + 0.02);
   for (let i = 0; i < 3; i++) lamp(g, S, -5.0 + i * 1.75, WALL_H, -5.3, "#FDE68A");
-  BAR_STOOLS.forEach(([x, z], i) => stool(g, S, x, z, i % 2 ? "#0F766E" : C.accent));
+  BAR_STOOLS.forEach(([x, z], i) => stool(g, S, x, z, i % 2 ? "#2B2F33" : "#9A5B36"));
   colliders.push([-6.0, -0.5, -D / 2, -5.9]);
   for (const [tx, tz] of HIGH_TABLES) {
     const ht = new THREE.Group(); ht.position.set(tx, 0, tz); g.add(ht);
@@ -630,16 +612,16 @@ function groundFloor(g, S, bots, out, colliders, dimBots) {
     cyl(ht, 0.035, 0.035, 1.02, S.get("#94A3B8", { metal: 0.6, rough: 0.3 }), 0, 0.03, 0, { seg: 10 });
     mesh(ht, cylGeo(0.42, 0.42, 0.05, 28), S.get(C.woodL, { rough: 0.45 }), 0, 1.07, 0);
     cyl(ht, 0.04, 0.035, 0.09, S.get(C.accent), 0.12, 1.12, 0.05, { seg: 12 });
-    stoolsAround([tx, tz], 0.85, 0.4).forEach((s, i) => stool(g, S, s.x, s.z, i % 2 ? C.accent : "#E2E8F0"));
+    stoolsAround([tx, tz], 0.85, 0.4).forEach((s, i) => stool(g, S, s.x, s.z, i % 2 ? "#9A5B36" : "#2B2F33"));
     colliders.push([tx - 0.5, tx + 0.5, tz - 0.5, tz + 0.5]);
   }
   // canteen table with benches
   { const { x, z, len, seats, off } = LONG_TABLE;
-    rug(g, S, x, z, len + 1.2, 2.6, C.accentPale);
+    rug(g, S, x, z, len + 1.2, 2.6, "#B9B1A4");
     rbox(g, len, 0.07, 0.85, S.get(C.woodL, { rough: 0.5 }), x, 0.72, z, { r: 0.03 });
     for (const s of [-1, 1]) {
       rbox(g, 0.1, 0.72, 0.6, S.get("#334155", { rough: 0.4 }), x + s * (len / 2 - 0.3), 0, z, { r: 0.03 });
-      rbox(g, len, 0.07, 0.38, S.get(s > 0 ? "#0F766E" : C.accent, { rough: 0.75 }), x, 0.38, z + s * off, { r: 0.03 });
+      rbox(g, len, 0.07, 0.38, S.get(C.wood, { rough: 0.6 }), x, 0.38, z + s * off, { r: 0.03 });
       for (const k of [-1, 1]) rbox(g, 0.08, 0.38, 0.3, S.get("#334155", { rough: 0.4 }), x + k * (len / 2 - 0.3), 0, z + s * off, { r: 0.02 });
       seats.forEach((sx, i) => { cyl(g, 0.16, 0.13, 0.025, S.get("#FFFFFF", { rough: 0.3 }), sx, 0.79, z + s * 0.24, { seg: 20, cast: false }); sphere(g, 0.065, S.get(["#84CC16", "#F59E0B", "#EF4444"][(i + (s > 0 ? 1 : 0)) % 3], { rough: 0.7 }), sx, 0.84, z + s * 0.24, { ws: 12, hs: 8, cast: false }).scale.y = 0.6; });
     }
@@ -647,8 +629,8 @@ function groundFloor(g, S, bots, out, colliders, dimBots) {
     colliders.push([x - len / 2, x + len / 2, z - 1, z + 1]); }
   plant(g, S, -0.6, -1.2, 1.2, 8, "terra");
   // low planter separating coffee bar and bot team
-  rbox(g, 0.5, 0.5, 3.0, S.get("#F4EEE6", { rough: 0.8 }), -0.05, 0, -2.0, { r: 0.08 });
-  for (let i = 0; i < 4; i++) sphere(g, 0.26, S.get(["#4CAF6A", "#3E9A5C"][i % 2], { rough: 0.8 }), -0.05, 0.62, -3.1 + i * 0.72, { ws: 12, hs: 9 });
+  rbox(g, 0.5, 0.5, 3.0, S.get("#4A4D50", { rough: 0.7 }), -0.05, 0, -2.0, { r: 0.02 });
+  for (let i = 0; i < 4; i++) shrubs(g, S, -0.05, 0.44, -3.05 + i * 0.7, 0.62, 0.44, 0.46, i + 1);
   colliders.push([-0.3, 0.2, -3.5, -0.5]);
   // --- bot team
   // With bots switched on, Muse, Dots and Grok Bot always have a desk; it stays empty until they report
@@ -676,7 +658,7 @@ function groundFloor(g, S, bots, out, colliders, dimBots) {
     const dx = 7.6, dz = 4.4;
     const res = desk(g, SB, dx, dz, Math.PI, 2.5, 0.95, { director: true, dual: true, glow: C.accentL, mug: C.accent });
     chair(g, SB, dx, dz - 0.95, 0, C.accent);
-    rug(g, SB, dx, dz - 0.4, 4.4, 2.6, ACCENT.soft);
+    rug(g, SB, dx, dz - 0.4, 4.4, 2.6, "#B5A48F");
     const plate = canvasTex(512, 110, (ctx) => { ctx.fillStyle = "#0F172A"; roundRect(ctx, 0, 0, 512, 110, 22); ctx.fill(); ctx.fillStyle = C.accent; roundRect(ctx, 18, 22, 12, 66, 6); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = `800 46px ${FONT}`; ctx.fillText("Grok Bot", 48, 72); });
     signPlane(g, SB, plate, 1.5, 0.32, dx, 0.42, dz + 0.5, 0);
     if (director) dirSlot = { bot: director, seat: { x: dx, z: dz - 0.95, rot: 0 }, monitor: res.screens[0], monitors: res.screens };
@@ -704,7 +686,7 @@ function warRoomFloor(g, S, out, colliders, warTex) {
   glassPartition(g, S, x0, x1, CORR_Z, "x", [(x0 + x1) / 2 - 0.7, (x0 + x1) / 2 + 0.7]);
   colliders.push([x0 - 0.06, x0 + 0.06, -D / 2, CORR_Z], [x0, (x0 + x1) / 2 - 0.7, CORR_Z - 0.06, CORR_Z + 0.06], [(x0 + x1) / 2 + 0.7, x1, CORR_Z - 0.06, CORR_Z + 0.06]);
   const cx = (x0 + x1) / 2;
-  rug(g, S, cx, -2.8, 9.0, 5.6, "#E8E2F5", true);
+  rug(g, S, cx, -2.8, 9.0, 5.6, "#A9A7AE", true);
   const tbl = new THREE.Group(); tbl.position.set(cx, 0, -2.9); g.add(tbl);
   const top = mesh(tbl, cylGeo(1, 1, 0.07, 48), S.get(C.woodL, { rough: 0.45 }), 0, 0.74, 0); top.scale.set(3.1, 1, 1.15);
   const base = cyl(tbl, 0.5, 0.6, 0.72, S.get("#334155", { rough: 0.4 }), 0, 0, 0, { seg: 24 }); base.scale.set(3.4, 1, 0.8);
@@ -734,14 +716,14 @@ function terrace(g, S, out, colliders, xT) {
   deck.userData.pick = "zone"; deck.userData.zone = "terrace";
   for (const [x, z] of LOUNGERS) { lounger(g, S, x, z); colliders.push([x - 0.45, x + 0.45, z - 1, z + 1]); }
   TERRACE_TABLES.forEach(([x, z], i) => {
-    parasol(g, S, x, z, i ? "#0F766E" : C.accent);
+    parasol(g, S, x, z, "#E3DACA");
     mesh(g, cylGeo(0.55, 0.55, 0.05, 28), S.get("#FFFFFF"), x, 0.72, z);
     for (const s of stoolsAround([x, z], 0.95)) { stool(g, S, s.x, s.z, "#F8FAFC").scale.set(1, 0.65, 1); cyl(g, 0.04, 0.034, 0.09, S.get(i ? "#5EEAD4" : C.accentL), x + (s.x - x) * 0.38, 0.75, z + (s.z - z) * 0.38, { seg: 12 }); }
     colliders.push([x - 0.6, x + 0.6, z - 0.6, z + 0.6]);
   });
   for (let x = xT + 1.2, i = 0; x < W / 2 - 0.6; x += 2, i++) {
-    rbox(g, 1.2, 0.5, 0.5, S.get("#F4EEE6", { rough: 0.8 }), x, 0, D / 2 - 0.5, { r: 0.08 });
-    for (let k = 0; k < 3; k++) sphere(g, 0.22, S.get(["#4CAF6A", "#3E9A5C", "#5FBF7A"][(i + k) % 3], { rough: 0.8 }), x - 0.35 + k * 0.35, 0.6, D / 2 - 0.5, { ws: 12, hs: 9 });
+    rbox(g, 1.2, 0.5, 0.5, S.get("#4A4D50", { rough: 0.7 }), x, 0, D / 2 - 0.5, { r: 0.02 });
+    shrubs(g, S, x, 0.42, D / 2 - 0.5, 1.12, 0.46, 0.42, i);
   }
   if (xT < 2) { sofa(g, S, 3.4, -5.6, 0, 2.6, "#0F766E"); rug(g, S, 3.4, -4.2, 4.2, 2.6, "#D9CBB8"); rbox(g, 1.2, 0.34, 0.7, S.get(C.woodL, { rough: 0.5 }), 3.4, 0, -3.9, { r: 0.05 }); colliders.push([2, 4.8, -6.2, -5]); }
   tallPlant(g, S, xT + 0.6, -6.2, 3); tallPlant(g, S, W / 2 - 0.7, -6.2, 5);
@@ -751,11 +733,13 @@ function terrace(g, S, out, colliders, xT) {
 
 export function lounger(g, S, x, z) {
   const l = new THREE.Group(); l.position.set(x, 0, z); g.add(l);
-  rbox(l, 0.75, 0.22, 1.9, S.get("#FFFFFF", { rough: 0.6 }), 0, 0.12, 0, { r: 0.06 });
-  rbox(l, 0.7, 0.1, 1.2, S.get(C.accent, { rough: 0.85 }), 0, 0.34, 0.3, { r: 0.05 });
-  const back = rbox(l, 0.7, 0.1, 0.7, S.get(C.accent, { rough: 0.85 }), 0, 0.3, -0.62, { r: 0.05 });
-  back.rotation.x = 0.7; back.position.y += 0.18;
-  for (const sx of [-0.3, 0.3]) for (const sz of [-0.8, 0.8]) cyl(l, 0.025, 0.025, 0.12, S.get("#94A3B8"), sx, 0, sz, { seg: 8 });
+  const teak = S.get("#8A6242", { rough: 0.7 }), cloth = S.get("#DDD5C6", { rough: 0.95 });
+  for (const sx of [-1, 1]) rbox(l, 0.05, 0.07, 1.9, teak, sx * 0.34, 0.22, 0, { r: 0.012 });
+  for (let i = 0; i < 9; i++) rbox(l, 0.66, 0.02, 0.09, teak, 0, 0.27, -0.2 + i * 0.13, { r: 0.004 });
+  for (const sx of [-0.33, 0.33]) for (const sz of [-0.8, 0.8]) rbox(l, 0.05, 0.24, 0.05, teak, sx, 0, sz, { r: 0.008 });
+  rbox(l, 0.64, 0.09, 1.2, cloth, 0, 0.3, 0.3, { r: 0.04 });
+  const back = rbox(l, 0.64, 0.09, 0.74, cloth, 0, 0.3, -0.62, { r: 0.04 }); back.rotation.x = 0.7; back.position.y += 0.18;
+  const roll = mesh(l, cylGeo(0.07, 0.07, 0.5, 14), S.get(C.accentD, { rough: 0.95 }), 0, 0.75, -0.8); roll.rotation.z = Math.PI / 2;
 }
 export function parasol(g, S, x, z, col) {
   const p = new THREE.Group(); p.position.set(x, 0, z); g.add(p);
@@ -793,7 +777,7 @@ function roofTop(g, S) {
   rbox(g, 2.4, 2.4, 2.2, S.get("#E7DED1", { rough: 0.8 }), -W / 2 + 1.4, 0, 5.2, { r: 0.1 });
   // terrace furniture
   lounger(g, S, 2.0, -3.6); lounger(g, S, 4.0, -3.6); lounger(g, S, 6.0, -3.6);
-  parasol(g, S, 8.6, 0.6, C.accent); parasol(g, S, 12.0, -2.5, "#0F766E");
+  parasol(g, S, 8.6, 0.6, "#E3DACA"); parasol(g, S, 12.0, -2.5, "#E3DACA");
   sofa(g, S, 11.8, 3.6, Math.PI, 2.6, "#F8FAFC");
   for (let i = 0; i < 6; i++) plant(g, S, -2.4 + i * 3.2, D / 2 - 0.65, 1.15, i, "terra");
   stringLights(g, S, -2.6, W / 2 - 1.4, 2.7);
@@ -812,7 +796,7 @@ function roofTop(g, S) {
 function grounds(g, S) {
   const BW = 82, BD = 50, OX = 8;
   rbox(g, BW, 1.05, BD, S.get("#1E293B", { rough: 0.9 }), OX, -1.5, 2, { r: 0.4, receive: false, cast: false });
-  rbox(g, BW + 0.02, 0.06, BD + 0.02, S.get(C.accent, { rough: 0.5 }), OX, -0.55, 2, { r: 0.03, cast: false });
+  rbox(g, BW + 0.02, 0.06, BD + 0.02, S.get(C.orange, { rough: 0.5 }), OX, -0.55, 2, { r: 0.03, cast: false });
   const top = rbox(g, BW - 0.4, 0.25, BD - 0.4, S.get("#E9E3D8", { rough: 0.95 }), OX, -0.55, 2, { r: 0.15 });
   top.castShadow = false;
   floorSurface(g, S, OX - BW / 2 + 0.4, OX + BW / 2 - 0.4, 2 - BD / 2 + 0.4, 2 + BD / 2 - 0.4, textures().paving, "#FFFFFF", 3, -0.296);
@@ -822,8 +806,9 @@ function grounds(g, S) {
   outdoors(g, S);
   // path to the entrance + street
   rbox(g, 5.4, 0.04, 10, S.get("#F6F1E9", { rough: 0.9 }), -9.8, -0.3, 12, { r: 0.2, cast: false });
-  rbox(g, BW - 1.4, 0.04, 5, S.get("#475569", { rough: 0.9 }), OX, -0.31, 23.5, { r: 0.2, cast: false });
-  for (let i = 0; i < 13; i++) rbox(g, 2.2, 0.01, 0.18, S.get("#F8FAFC"), -29 + i * 5.8, -0.27, 23.5, { r: 0.05, cast: false });
+  rbox(g, BW - 1.4, 0.04, 5, S.get("#4A4D51", { rough: 0.95 }), OX, -0.315, 23.5, { r: 0.02, cast: false });
+  floorSurface(g, S, OX - (BW - 1.4) / 2, OX + (BW - 1.4) / 2, 21, 26, textures().asphalt, "#FFFFFF", 4, -0.272);
+  for (let i = 0; i < 13; i++) rbox(g, 2.2, 0.01, 0.14, S.get("#DAD9D4", { rough: 0.9 }), -29 + i * 5.8, -0.275, 23.5, { r: 0.05, cast: false });
   // trees
   const trees = [[-24, -12], [-19, -4], [-26, 2], [24, -15], [32, -17], [41, -14], [44, -4], [43, 5], [-18, 14], [-25, 17], [41, 15], [45, 18], [-6, -19], [7, -19], [16, -18]];
   trees.forEach(([x, z], i) => tree(g, S, x, z, 0.85 + (i % 3) * 0.2, i));
@@ -836,23 +821,14 @@ function grounds(g, S) {
 }
 // Street life: flower beds, hedges, parked cars and a bike rack. Decoration only.
 function outdoors(g, S) {
-  const petals = ["#F97316", "#FDE047", "#F472B6", "#FFFFFF", "#A78BFA"].map((c) => S.get(c, { rough: 0.8 })), leaf = S.get("#3F8F52", { rough: 0.9 });
+  const petals = ["#7D6BB0", "#8F7CC0", "#E9E4F0"].map((c) => S.get(c, { rough: 0.8 }));
   for (const [x, z, n] of [[-15.5, 8.2, 9], [-4.2, 8.2, 9], [11, 13.2, 14], [-14.4, 12, 7]]) {
-    rbox(g, n * 0.42 + 0.4, 0.22, 1.0, S.get("#7A5A43", { rough: 1 }), x, -0.3, z, { r: 0.06 });
-    for (let i = 0; i < n * 3; i++) {
-      const fx = x + ((i % n) - (n - 1) / 2) * 0.42 + Math.sin(i * 9.1) * 0.08, fz = z + (Math.floor(i / n) - 1) * 0.28, y = 0.1 + (i * 7 % 5) * 0.03;
-      sphere(g, 0.12, leaf, fx, y - 0.1, fz, { ws: 7, hs: 5, cast: false }); sphere(g, 0.085, petals[(i * 3 + Math.floor(i / 4)) % 5], fx, y + 0.07, fz, { ws: 8, hs: 6, cast: false });
-    }
+    rbox(g, n * 0.42 + 0.4, 0.22, 1.0, S.get("#5A5148", { rough: 1 }), x, -0.3, z, { r: 0.06 });
+    shrubs(g, S, x, -0.1, z, n * 0.42, 0.42, 0.9, n);
+    for (let i = 0; i < n * 5; i++) { const fx = x + (i / (n * 5) - 0.5) * n * 0.42, fz = z + Math.sin(i * 2.4) * 0.34, h = 0.36 + (i * 7 % 5) * 0.04; mesh(g, cylGeo(0.012, 0.03, 0.2, 5), petals[i % 3], fx, h, fz, { cast: false }).rotation.set(Math.sin(i * 1.7) * 0.25, 0, Math.cos(i * 2.9) * 0.25); }
   }
-  for (const [x, z, w, d] of [[-13.2, 18.5, 0.7, 4.5], [-6.4, 18.5, 0.7, 4.5], [0, -12.9, 26, 0.7], [-22, 2.6, 16, 0.7]]) rbox(g, w, 0.75, d, S.get("#4C9A5B", { rough: 1 }), x, -0.3, z, { r: 0.16 });
-  const car = (x, z, col) => {
-    const c = new THREE.Group(); c.position.set(x, -0.27, z); g.add(c);
-    const paint = S.get(col, { rough: 0.25, metal: 0.25 }), glass = S.get("#1E293B", { rough: 0.12, metal: 0.3 }), rubber = S.get("#111827", { rough: 0.9 });
-    rbox(c, 4.0, 0.62, 1.75, paint, 0, 0.28, 0, { r: 0.24 }); rbox(c, 2.2, 0.56, 1.5, glass, -0.15, 0.82, 0, { r: 0.22 }); rbox(c, 1.75, 0.08, 1.36, paint, -0.15, 1.33, 0, { r: 0.04 });
-    for (const sx of [-1.25, 1.25]) for (const sz of [-0.8, 0.8]) { const w = cyl(c, 0.34, 0.34, 0.22, rubber, sx, 0.34, sz, { seg: 20 }); w.rotation.x = Math.PI / 2; const h = cyl(c, 0.17, 0.17, 0.24, S.get("#CBD5E1", { metal: 0.6, rough: 0.3 }), sx, 0.34, sz, { seg: 14, cast: false }); h.rotation.x = Math.PI / 2; }
-    for (const sz of [-0.6, 0.6]) { rbox(c, 0.05, 0.14, 0.34, S.get("#FEF9C3", { emissive: "#FEF3C7", ei: 0.6 }), 1.99, 0.55, sz, { r: 0.02, cast: false }); rbox(c, 0.05, 0.12, 0.34, S.get("#DC2626", { rough: 0.3 }), -1.99, 0.58, sz, { r: 0.02, cast: false }); }
-  };
-  car(-20, 22.1, C.accent); car(5, 22.1, "#F8FAFC"); car(10.4, 22.1, "#0F766E"); car(33, 24.9, "#334155");
+  for (const [x, z, w, d] of [[-13.2, 18.5, 0.7, 4.5], [-6.4, 18.5, 0.7, 4.5], [0, -12.9, 26, 0.7], [-22, 2.6, 16, 0.7]]) hedge(g, S, x, -0.3, z, w, 0.8, d);
+  g.add(buildCars([{ x: -20, z: 22.1, rot: Math.PI, col: C.accentD }, { x: 3.4, z: 22.1, rot: Math.PI, col: "#E9EDF1", high: true }, { x: 10.6, z: 22.1, rot: Math.PI, col: "#0E5A52" }, { x: 33, z: 24.9, col: "#2A3038" }].map((c) => ({ ...c, y: -0.27 }))));
   // bike rack
   const steel = S.get("#64748B", { metal: 0.6, rough: 0.35 });
   for (let i = 0; i < 4; i++) {
@@ -864,14 +840,6 @@ function outdoors(g, S) {
     rbox(b, 0.26, 0.06, 0.13, S.get("#1E293B"), -0.24, 0.93, 0, { r: 0.03 }); rbox(b, 0.05, 0.05, 0.5, steel, 0.42, 1.02, 0, { r: 0.02 });
   }
   rbox(g, 3.6, 0.06, 0.06, steel, -0.3, 0.1, 13.05, { r: 0.02 });
-}
-export function tree(g, S, x, z, s, seed) {
-  const t = new THREE.Group(); t.position.set(x, -0.3, z); t.scale.setScalar(s); g.add(t);
-  cyl(t, 0.16, 0.24, 2.0, S.get("#8B6248", { rough: 0.9 }), 0, 0, 0, { seg: 10 });
-  const greens = ["#5DAF6B", "#4C9F5E", "#6CC07A", "#3F8F52"];
-  const n = 5;
-  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + seed; sphere(t, 1.0 + (i % 2) * 0.2, S.get(greens[(i + seed) % 4], { rough: 0.85 }), Math.cos(a) * 0.7, 2.6 + (i % 3) * 0.35, Math.sin(a) * 0.7, { ws: 16, hs: 12 }); }
-  sphere(t, 1.15, S.get(greens[seed % 4], { rough: 0.85 }), 0, 3.4, 0, { ws: 16, hs: 12 });
 }
 function lampPost(g, S, x, z) {
   cyl(g, 0.06, 0.08, 3.2, S.get("#334155", { metal: 0.4 }), x, -0.3, z, { seg: 10 });
@@ -1005,3 +973,5 @@ export function drawWarScreen(tex, d) {
   });
   tex.needsUpdate = true;
 }
+
+export { plant, tallPlant, tree };

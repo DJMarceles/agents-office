@@ -11,7 +11,6 @@ import errno
 import hashlib
 import ipaddress
 import json
-import mimetypes
 import os
 import re
 import signal
@@ -31,6 +30,8 @@ from office.replay import list_sessions, load_parallel, load_replay, load_timeli
 from office.state import StateBuilder  # noqa: E402
 
 WEB = os.path.join(ROOT, "web")
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".json": "application/json; charset=utf-8", ".txt": "text/plain; charset=utf-8"}      # the only kinds of file in web/
 LOCALE = {"en": "en-GB", "nl": "nl-NL"}
 LOGO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml"}
 MAX_BODY = {"/api/hours": 20000, "/api/costs": 20000, "/api/prices": 200000}
@@ -233,11 +234,8 @@ def make_handler(cfg, builder: StateBuilder):
             full = os.path.realpath(os.path.join(WEB, rel))
             if not full.startswith(os.path.realpath(WEB) + os.sep) or not os.path.isfile(full):
                 return self._send(404, b"Not found", "text/plain; charset=utf-8")
-            ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
-            if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
-                ctype += "; charset=utf-8"
             with open(full, "rb") as fh:
-                self._send(200, fh.read(), ctype)
+                self._send(200, fh.read(), TYPES.get(os.path.splitext(full)[1], "application/octet-stream"))
 
         def _sse(self):
             self.send_response(200)

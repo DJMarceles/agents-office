@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { C, rbox, cyl, sphere, mesh, rboxGeo, planeGeo, cylGeo, canvasTex, roundRect, FONT, glowSprite, bakeStatic } from "./kit.js";
 import { buildGym, buildYoga, gymSeats, yogaSeats } from "./gym.js";
 import { t } from "./i18n.js";
+import { hedge, shrubs } from "./greenery.js";
 import { plant, stool, sofa, lounger, parasol, signPlane, signTex, floorSurface, rug, textures, tree } from "./building.js";
 
 export const GARDEN = { x0: 15.4, x1: 37.6, z0: -8.6, z1: 20.4, gate: { x: 16.3, z: 3.8 }, front: 3.8, back: -2.9, cross: [17.0, 23.6, 30.6], south: 10.4, link: 25.9 };
@@ -31,7 +32,7 @@ function seatList() {
   add("lounge", 33.0, -1.3, FACE_FRONT, { pose: "sit", y: 0.02 }); add("lounge", 34.3, -1.3, FACE_FRONT, { pose: "sit", y: 0.02 });
   add("lounge", 35.8, 0.7, FACE_L, { pose: "sit", y: 0.02 });
   for (const x of [19.2, 21.6, 24.0]) add("sun", x, 7.55, FACE_FRONT, { pose: "lie", y: 0.42 });
-  add("sun", 29.0, 6.7, FACE_R, { pose: "lie", y: 0.62 });
+  add("sun", 29.85, 6.7, FACE_R, { pose: "lie", y: 0.4, act: "hammock" });
   for (const [x, r] of [[28.4, 0.6], [29.2, -1.2], [31.6, 0.5], [32.4, -1.4]]) add("chat", x, 4.9, r, { act: "chat" });
   for (const q of gymSeats()) add(q.kind, q.x, q.z, q.rot, { ...q, area: "gym", lane: GARDEN.south });
   for (const q of yogaSeats()) add("yoga", q.x, q.z, q.rot, { ...q, area: "yoga", lane: GARDEN.south });
@@ -43,7 +44,7 @@ export function buildGarden(parent, S, colliders) {
   const T = textures();
   const { x0, x1, z0, z1 } = GARDEN, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
   rbox(g, w, 0.3, d, S.get("#F2ECE3", { rough: 0.8 }), cx, -0.32, cz, { r: 0.1 });
-  const lawn = mesh(g, planeGeo(w - 0.4, d - 0.4), S.get("#9CCB86", { rough: 1 }), cx, 0.0, cz, { cast: false }); lawn.rotation.x = -Math.PI / 2;
+  const lawn = floorSurface(g, S, x0 + 0.2, x1 - 0.2, z0 + 0.2, z1 - 0.2, T.lawn, "#FFFFFF", 6, 0.0);
   lawn.userData.pick = "zone"; lawn.userData.zone = "break";
   // wooden paths (main, back, cross)
   floorSurface(g, S, x0, x1 - 0.4, 3.05, 4.55, T.deck, "#FFFFFF", 2, 0.012);
@@ -53,7 +54,7 @@ export function buildGarden(parent, S, colliders) {
   for (const x of GARDEN.cross) floorSurface(g, S, x - 0.6, x + 0.6, -2.2, 3.05, T.deck, "#FFFFFF", 2, 0.011);
 
   // --- table tennis
-  rbox(g, 5.4, 0.03, 3.0, S.get("#E8795A", { rough: 1 }), 20.3, 0, -0.2, { r: 0.012, cast: false });
+  rbox(g, 5.4, 0.03, 3.0, S.get("#4B5F68", { rough: 0.95 }), 20.3, 0, -0.2, { r: 0.012, cast: false });
   const pt = new THREE.Group(); pt.position.set(20.3, 0, -0.2); g.add(pt);
   rbox(pt, 2.74, 0.06, 1.52, S.get("#1D6FA5", { rough: 0.45 }), 0, 0.72, 0, { r: 0.015 });
   const line = S.get("#FFFFFF", { rough: 0.8 });
@@ -65,7 +66,7 @@ export function buildGarden(parent, S, colliders) {
 
   // --- pool
   const pl = new THREE.Group(); pl.position.set(27.5, 0, -0.2); g.add(pl);
-  rug(g, S, 27.4, -0.1, 5.2, 3.6, "#D9CBB8");
+  rug(g, S, 27.4, -0.1, 5.2, 3.6, "#A9A297");
   rbox(pl, 2.9, 0.22, 1.7, S.get("#7A4A2B", { rough: 0.45 }), 0, 0.58, 0, { r: 0.07 });
   rbox(pl, 2.54, 0.03, 1.34, S.get("#15803D", { rough: 0.95 }), 0, 0.785, 0, { r: 0.012, cast: false });
   for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) cyl(pl, 0.075, 0.075, 0.02, S.get("#0B1220"), sx * 1.25, 0.803, sz * 0.66, { seg: 16, cast: false });
@@ -78,7 +79,7 @@ export function buildGarden(parent, S, colliders) {
   colliders.push([26.0, 29.0, -1.1, 0.7]);
 
   // --- gaming corner
-  rug(g, S, 19.8, -5.6, 5.6, 4.2, "#4C3B7A");
+  rug(g, S, 19.8, -5.6, 5.6, 4.2, "#3A3C41");
   const gm = new THREE.Group(); gm.position.set(19.8, 0, -7.75); g.add(gm);
   rbox(gm, 4.4, 0.42, 0.6, S.get("#F8FAFC", { rough: 0.5 }), 0, 0, 0, { r: 0.05 });
   rbox(gm, 3.5, 2.0, 0.12, S.get("#0F172A", { rough: 0.3 }), 0, 0.55, 0, { r: 0.05 });
@@ -86,20 +87,19 @@ export function buildGarden(parent, S, colliders) {
   const tv = new THREE.Mesh(planeGeo(3.3, 1.8), S.own(new THREE.MeshBasicMaterial({ map: tvTex, toneMapped: false }))); tv.position.set(0, 1.55, 0.066); gm.add(tv);
   const tvGlow = glowSprite("#A78BFA", 5.5, 0); tvGlow.position.set(0, 1.5, 0.7); gm.add(tvGlow);
   for (const [i, x] of [18.4, 19.8, 21.2].entries()) {
-    const b = mesh(g, rboxGeo(0.95, 0.42, 0.95, 0.2), S.get(["#F97316", "#0EA5E9", "#22C55E"][i], { rough: 0.95 }), x, 0.2, -4.85);
-    b.scale.set(1, 0.85, 1);
-    mesh(g, rboxGeo(0.85, 0.6, 0.34, 0.16), b.material, x, 0.52, -4.42).rotation.x = 0.25;
+    const m = S.get(["#A65A32", "#40596A", "#5F6B52"][i], { rough: 0.8 });
+    sphere(g, 0.52, m, x, 0.2, -4.86, { ws: 22, hs: 12 }).scale.set(1, 0.5, 0.98); const b = sphere(g, 0.42, m, x, 0.52, -4.44, { ws: 20, hs: 12 }); b.scale.set(1.02, 0.9, 0.42); b.rotation.x = 0.28;
   }
   colliders.push([17.5, 22.1, -8.3, -7.2]);
   // arcade cabinet
   const ar = new THREE.Group(); ar.position.set(23.0, 0, -7.6); ar.rotation.y = -0.35; g.add(ar);
-  rbox(ar, 0.85, 1.9, 0.7, S.get("#7C3AED", { rough: 0.4 }), 0, 0, 0, { r: 0.06 });
+  rbox(ar, 0.85, 1.9, 0.7, S.get("#1E2125", { rough: 0.35, metal: 0.3 }), 0, 0, 0, { r: 0.03 });
   rbox(ar, 0.7, 0.5, 0.04, S.get("#22D3EE", { emissive: "#22D3EE", ei: 0.9 }), 0, 1.05, 0.35, { r: 0.02, cast: false });
   rbox(ar, 0.8, 0.22, 0.05, S.get("#FACC15", { emissive: "#FACC15", ei: 0.7 }), 0, 1.62, 0.35, { r: 0.02, cast: false });
 
   // --- coffee cart
   const kk = new THREE.Group(); kk.position.set(26, 0, -7.1); g.add(kk);
-  rbox(kk, 3.1, 1.0, 1.1, S.get("#0F766E", { rough: 0.5 }), 0, 0.22, 0, { r: 0.1 });
+  rbox(kk, 3.1, 1.0, 1.1, S.get("#1F4A45", { rough: 0.45 }), 0, 0.22, 0, { r: 0.1 });
   rbox(kk, 3.3, 0.07, 1.35, S.get(C.woodL, { rough: 0.45 }), 0, 1.22, 0.05, { r: 0.03 });
   for (const sx of [-1.05, 1.05]) { const wh = mesh(kk, cylGeo(0.34, 0.34, 0.12, 24), S.get("#1E293B", { rough: 0.6 }), sx, 0.34, 0.6); wh.rotation.x = Math.PI / 2; const hub = mesh(kk, cylGeo(0.12, 0.12, 0.14, 16), S.get(C.accent), sx, 0.34, 0.61); hub.rotation.x = Math.PI / 2; }
   for (const sx of [-1.45, 1.45]) cyl(kk, 0.035, 0.035, 1.5, S.get("#E2E8F0", { metal: 0.5, rough: 0.3 }), sx, 1.25, -0.4, { seg: 8 });
@@ -130,12 +130,12 @@ export function buildGarden(parent, S, colliders) {
   for (const sx of [-2.4, 2.4]) for (const sz of [-1.8, 1.8]) rbox(g, 0.12, 2.5, 0.12, S.get(C.woodD), lx + sx, 0, lz + sz, { r: 0.03 });
   for (const sz of [-1.8, 1.8]) rbox(g, 5.4, 0.14, 0.12, S.get(C.woodD), lx, 2.5, lz + sz, { r: 0.03 });
   for (let i = 0; i < 9; i++) rbox(g, 0.07, 0.1, 4.1, S.get(C.wood), lx - 2.4 + i * 0.6, 2.62, lz, { r: 0.02 });
-  for (let i = 0; i < 7; i++) sphere(g, 0.2 + (i % 3) * 0.05, S.get(["#4CAF6A", "#5FBF7A", "#3E9A5C"][i % 3], { rough: 0.85 }), lx - 2.4 + i * 0.8, 2.72, lz - 1.8 + (i % 2) * 0.2, { ws: 12, hs: 8 });
+  for (const [i, dx] of [-1.7, 0, 1.7].entries()) shrubs(g, S, lx + dx, 2.52, lz - 1.75, 1.6, 0.42, 0.5, i + 2);
   colliders.push([31.7, 35.7, -6.9, -4.3]);
 
   // --- fire pit with sofas
-  rug(g, S, 34.0, 0.4, 5.0, 4.6, "#E7DFD2", true);
-  sofa(g, S, 33.65, -1.45, 0, 3.0, "#F8FAFC"); sofa(g, S, 35.95, 0.7, -Math.PI / 2, 2.2, "#0F766E");
+  rug(g, S, 34.0, 0.4, 5.0, 4.6, "#B7B0A4", true);
+  sofa(g, S, 33.65, -1.45, 0, 3.0, "#D6D0C5"); sofa(g, S, 35.95, 0.7, -Math.PI / 2, 2.2, "#0F766E");
   cyl(g, 0.5, 0.55, 0.32, S.get("#64748B", { rough: 0.9 }), 33.65, 0, 0.8, { seg: 24 });
   cyl(g, 0.42, 0.42, 0.02, S.get("#1F2937"), 33.65, 0.32, 0.8, { seg: 24, cast: false });
   const flames = [0, 1, 2, 3].map((i) => {
@@ -147,24 +147,24 @@ export function buildGarden(parent, S, colliders) {
 
   // --- loungers, pond and hammock
   for (const x of [19.2, 21.6, 24.0]) lounger(g, S, x, 6.9);
-  parasol(g, S, 20.4, 6.3, C.accent); parasol(g, S, 22.8, 6.3, "#0F766E");
+  parasol(g, S, 20.4, 6.3, "#E3DACA"); parasol(g, S, 22.8, 6.3, "#E3DACA");
   colliders.push([18.8, 24.4, 5.9, 7.9]);
-  const pond = mesh(g, cylGeo(1.7, 1.7, 0.03, 40), S.get("#5EC4DE", { rough: 0.08, metal: 0.15 }), 34.4, 0.03, 7.0, { cast: false }); pond.scale.z = 0.72;
-  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; sphere(g, 0.17 + (i % 3) * 0.04, S.get(["#CBD5E1", "#94A3B8", "#E2E8F0"][i % 3], { rough: 0.9 }), 34.4 + Math.cos(a) * 1.8, 0.05, 7.0 + Math.sin(a) * 1.32, { ws: 10, hs: 8 }).scale.y = 0.6; }
+  const pond = mesh(g, cylGeo(1.7, 1.7, 0.03, 40), S.get("#2F565B", { rough: 0.04, metal: 0.35 }), 34.4, 0.03, 7.0, { cast: false }); pond.scale.z = 0.72;
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; sphere(g, 0.17 + (i % 3) * 0.04, S.get(["#A39D93", "#7F7A72", "#B8B2A7"][i % 3], { rough: 0.95 }), 34.4 + Math.cos(a) * 1.8, 0.05, 7.0 + Math.sin(a) * 1.32, { ws: 10, hs: 8 }).scale.y = 0.6; }
   const duck = new THREE.Group(); g.add(duck);
   sphere(duck, 0.16, S.get("#FDE047", { rough: 0.5 }), 0, 0.12, 0, { ws: 14, hs: 10 }).scale.set(0.8, 0.7, 1.2); sphere(duck, 0.09, S.get("#FDE047", { rough: 0.5 }), 0, 0.28, 0.13, { ws: 12, hs: 9 }); rbox(duck, 0.06, 0.03, 0.08, S.get(C.accent), 0, 0.25, 0.24, { r: 0.01 });
   colliders.push([32.5, 36.3, 5.6, 8.4]);
   for (const x of [26.9, 31.1]) cyl(g, 0.09, 0.12, 1.7, S.get("#7C5A3C", { rough: 0.9 }), x, 0, 6.7, { seg: 10 });
-  const hm = mesh(g, cylGeo(0.52, 0.52, 2.5, 20), S.own(new THREE.MeshStandardMaterial({ color: "#F59E0B", roughness: 0.9, side: THREE.DoubleSide })), 29.0, 0.95, 6.7);
-  hm.geometry = new THREE.CylinderGeometry(0.62, 0.62, 2.5, 20, 1, true, Math.PI * 0.22, Math.PI * 0.56); hm.rotation.set(0, 0, Math.PI / 2); hm.rotation.order = "XYZ";
+  const hm = mesh(g, cylGeo(0.52, 0.52, 2.5, 20), S.own(new THREE.MeshStandardMaterial({ color: "#D8CCB4", roughness: 0.95, side: THREE.DoubleSide })), 29.0, 0.95, 6.7);
+  hm.geometry = new THREE.CylinderGeometry(0.62, 0.62, 2.5, 20, 1, true, Math.PI * 0.22, Math.PI * 0.56); hm.rotation.set(Math.PI, 0, Math.PI / 2); hm.rotation.order = "XYZ";
   for (const s of [-1, 1]) { const r = cyl(g, 0.012, 0.012, 1.15, S.get("#F8FAFC"), 29 + s * 1.65, 0.45, 6.7, { seg: 6 }); r.rotation.z = -s * 1.05; r.position.y = 0.98; }
   colliders.push([27.6, 30.4, 6.2, 7.2]);
 
   // --- greenery, fence and light
-  const hedge = S.get("#4C9F5E", { rough: 0.95 });
-  rbox(g, w - 0.8, 0.7, 0.5, hedge, cx, 0, z0 + 0.35, { r: 0.16 }); rbox(g, 0.5, 0.7, d - 0.6, hedge, x1 - 0.4, 0, cz, { r: 0.16 });
-  rbox(g, w - 0.8, 0.32, 0.4, hedge, cx, 0, z1 - 0.3, { r: 0.12 }); rbox(g, 0.4, 0.32, z1 - 9.4, hedge, x0 + 0.35, 0, (z1 + 9.1) / 2, { r: 0.12 });
-  for (const [a, b] of [[x0 + 0.4, GARDEN.link - 0.9], [GARDEN.link + 0.9, x1 - 0.5]]) { rbox(g, b - a, 0.32, 0.4, hedge, (a + b) / 2, 0, 9.1, { r: 0.12 }); colliders.push([a, b, 8.85, 9.35]); }
+  const row = (hw, hh, hd, hx, hz) => hedge(g, S, hx, 0, hz, hw, hh, hd);
+  row(w - 0.8, 0.7, 0.5, cx, z0 + 0.35); row(0.5, 0.7, d - 0.6, x1 - 0.4, cz);
+  row(w - 0.8, 0.32, 0.4, cx, z1 - 0.3); row(0.4, 0.32, z1 - 9.4, x0 + 0.35, (z1 + 9.1) / 2);
+  for (const [a, b] of [[x0 + 0.4, GARDEN.link - 0.9], [GARDEN.link + 0.9, x1 - 0.5]]) { row(b - a, 0.32, 0.4, (a + b) / 2, 9.1); colliders.push([a, b, 8.85, 9.35]); }
   // --- sports and relaxing, at the front of the garden
   const gym = buildGym(g, S, colliders), yoga = buildYoga(g, S, colliders);
   tree(g, S, 36.0, -7.6, 0.75, 2); tree(g, S, 30.4, -7.8, 0.6, 5); tree(g, S, 16.6, 8.0, 0.55, 1);

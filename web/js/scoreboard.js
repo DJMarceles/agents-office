@@ -4,7 +4,8 @@ import { C, MatScope, rbox, planeGeo, canvasTex, roundRect, fitText, glowSprite,
 import { D, WALL_H } from "./building.js";
 import { ACCENT, LOCALE, t, tn } from "./i18n.js";
 
-const BW = 27, BH = 9.4, CW = 2048, CH = Math.round(CW * (BH - 0.5) / (BW - 0.5));
+// wider than the building: left what happens now, middle what got done, right rotating; one block per agent at the bottom
+const BW = 42, BH = 11.6, CW = 3200, CH = Math.round(CW * (BH - 0.5) / (BW - 0.5));
 const INK = "#F8FAFC", MUTED = "#A9B8CC", LINE = "rgba(148,163,184,.28)", BAR = ACCENT.base, HEAD = ACCENT.soft;
 export const WIN = [["d1", "24 hours"], ["d7", "7 days"], ["d30", "30 days"]];
 export const catName = (n) => n === "Other" ? t("Other") : n;
@@ -17,7 +18,7 @@ export function createScoreboard(scene) {
   rbox(g, BW, BH, 0.55, S.get("#0F172A", { rough: 0.5 }), 0, 0, 0, { r: 0.2 });
   rbox(g, BW + 0.2, 0.22, 0.7, S.get(C.accent, { rough: 0.45 }), 0, BH - 0.05, 0, { r: 0.08 });
   rbox(g, BW + 0.2, 0.22, 0.7, S.get(C.accent, { rough: 0.45 }), 0, -0.15, 0, { r: 0.08 });
-  for (const x of [-10.5, -3.5, 3.5, 10.5]) { rbox(g, 0.28, 3.3, 0.28, S.get("#334155", { metal: 0.5, rough: 0.4 }), x, -3.2, -0.1, { r: 0.05 }); }
+  for (const x of [-17, -10.2, -3.4, 3.4, 10.2, 17]) { rbox(g, 0.28, 3.3, 0.28, S.get("#334155", { metal: 0.5, rough: 0.4 }), x, -3.2, -0.1, { r: 0.05 }); }
   const tex = canvasTex(CW, CH, () => {});
   tex.anisotropy = 8;
   const face = new THREE.Mesh(planeGeo(BW - 0.5, BH - 0.5), S.own(new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })));
@@ -40,16 +41,17 @@ export function createScoreboard(scene) {
     // Project labels look for a spot beside the board, so the figures stay readable.
     cover(project) {
       if (!g.visible) return [];
-      const n = 8, at = (i, y) => project(g.localToWorld(new THREE.Vector3((i / n - 0.5) * BW, y, 0.3)));
+      const n = 12, at = (i, y) => project(g.localToWorld(new THREE.Vector3((i / n - 0.5) * BW, y, 0.3)));
       return Array.from({ length: n }, (_, i) => { const p = [at(i, 0), at(i + 1, 0), at(i, BH), at(i + 1, BH)], xs = p.map((q) => q.x), ys = p.map((q) => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 }; });
     },
     draw(d) { const s = JSON.stringify(d); if (s === sig) return; sig = s; paint(tex.userData.ctx, d); tex.needsUpdate = true; },
   };
 }
 
+const MAIN = 688;                                    // height of the three panels; below them the bar with agents
 function paint(ctx, d) {
-  const w = CW, h = CH;
-  ctx.fillStyle = "#0B1222"; ctx.fillRect(0, 0, w, h);
+  const h = MAIN;
+  ctx.fillStyle = "#0B1222"; ctx.fillRect(0, 0, CW, CH);
   const text = (s, x, y, size, col = INK, wt = 700, align = "left") => { ctx.font = `${wt} ${size}px ${FONT}`; ctx.fillStyle = col; ctx.textAlign = align; ctx.fillText(s, x, y); ctx.textAlign = "left"; };
   // left: now
   text(t("LIVE NOW"), 56, 84, 46, HEAD, 800);
@@ -64,12 +66,13 @@ function paint(ctx, d) {
   tile(56, 116, 400, 290, d.active, tn(d.active, "agent at work", "agents at work"), "#10B981", true);
   tile(476, 116, 362, 290, d.projects, tn(d.projects, "active project", "active projects"), BAR, true);
   const y2 = 426, th = h - y2 - 40, tw = 247;
-  tile(56, y2, tw, th, d.cloud, t("in the cloud"), "#38BDF8"); tile(56 + tw + 20, y2, tw, th, d.idle, t("on a break"), "#94A3B8"); tile(56 + 2 * (tw + 20), y2, tw, th, d.waiting, t("waiting for you"), "#F59E0B");
+  tile(56, y2, tw, th, d.cloud, t("in the cloud"), "#A78BFA"); tile(56 + tw + 20, y2, tw, th, d.idle, t("on a break"), "#38BDF8"); tile(56 + 2 * (tw + 20), y2, tw, th, d.waiting, t("waiting for you"), "#F59E0B");
   ctx.fillStyle = LINE; ctx.fillRect(884, 48, 3, h - 96);
-  // right: rotates between periods and categories
-  const x0 = 936, x1 = w - 60;
-  if (!d.stats) { text(t("Counting the past 30 days …"), x0, h / 2, 46, MUTED, 650); return; }
-  if (d.page === 0) {
+  agentBar(ctx, d);
+  if (!d.stats) { text(t("Counting the past 30 days …"), 936, h / 2, 46, MUTED, 650); return; }
+  // middle, always: what got done
+  {
+    const x0 = 936, x1 = 1990;
     text(t("DONE"), x0, 84, 46, HEAD, 800);
     const cols = WIN.map((_, i) => 1440 + i * 274);
     WIN.forEach(([, l], i) => text(t(l), cols[i], 84, 42, MUTED, 650, "right"));
@@ -79,7 +82,11 @@ function paint(ctx, d) {
       text(l, x0, y - 12, fitText(ctx, l, 330, 46, 700), INK, 700);
       WIN.forEach(([w_], i) => text(f(d.stats.total[w_][k]), cols[i], y, 92, i ? INK : HEAD, 800, "right"));
     });
-  } else if (d.page === 1) {
+  }
+  ctx.fillStyle = LINE; ctx.fillRect(2038, 48, 3, h - 96);
+  // right: rotates between the comparison and the categories
+  const x0 = 2090, x1 = CW - 60;
+  if (d.page === 0) {
     const c = d.stats.compare.d7, max = Math.max(1, c.by_hand, c.mine), one = c.people === 1;
     text(t("IF I DID IT MYSELF"), x0, 84, 46, HEAD, 800);
     text(t("past 7 days"), x1, 84, 40, MUTED, 650, "right");
@@ -109,4 +116,12 @@ function paint(ctx, d) {
       text([tn(p.d30.projects, "{n} project", "{n} projects", { n: num(p.d30.projects) }), tn(p.d30.commits, "{n} commit", "{n} commits", { n: num(p.d30.commits) }), now && t("{n} active now", { n: now })].filter(Boolean).join(" · "), bx, y + 112, 32, MUTED, 600);
     });
   }
+}
+// one block per agent: green works, amber waits for you, blue is on a break
+function agentBar(ctx, d) {
+  const all = [["#10B981", d.active], ["#F59E0B", d.waiting], ["#38BDF8", d.idle]], n = all.reduce((q, a) => q + (a[1] || 0), 0);
+  if (!n) return;
+  const W = CW - 112, gap = n > 60 ? 5 : 10, bw = Math.min(150, (W - gap * (n - 1)) / n), y = MAIN + 12, bh = CH - y - 44;
+  let i = 0;
+  for (const [c, k] of all) for (let j = 0; j < (k || 0); j++, i++) { ctx.fillStyle = c; roundRect(ctx, 56 + i * (bw + gap), y, bw, bh, Math.min(14, bw / 3)); ctx.fill(); }
 }

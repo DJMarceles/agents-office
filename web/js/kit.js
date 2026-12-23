@@ -6,8 +6,8 @@ export const C = {
   slate900: "#0F172A", slate800: "#1E293B", slate700: "#334155", slate600: "#475569", slate500: "#64748B",
   slate400: "#94A3B8", slate300: "#CBD5E1", slate200: "#E2E8F0", slate100: "#F1F5F9", slate50: "#F8FAFC",
   accent: ACCENT.base, accentD: ACCENT.dark, accentL: ACCENT.soft, accentPale: ACCENT.pale, emerald: "#10B981", amber: "#F59E0B", red: "#EF4444",
-  wood: "#C98D5A", woodL: "#DFAF7E", woodD: "#9A6640", wall: "#F6EEE3", wallD: "#E9DDCC", floor: "#EFE3D0",
-  stone: "#ECE6DC", glass: "#CFE8F5",
+  wood: "#A9764A", woodL: "#C39B72", woodD: "#7A5538", wall: "#EDEAE4", wallD: "#D3CEC5", floor: "#D9CDBB",
+  stone: "#D8D3CB", glass: "#CFE8F5",
 };
 
 export const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };

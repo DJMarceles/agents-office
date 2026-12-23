@@ -35,8 +35,9 @@ def test_state(base):
 def test_index_and_static(base):
     code, h, body = get(base + "/")
     assert code == 200 and b"Agents Office" in body and "text/html" in h["Content-Type"]
-    assert get(base + "/app.js")[0] == 200
-    assert get(base + "/app.css")[0] == 200
+    for name, kind in (("app.js", "text/javascript"), ("js/poses.js", "text/javascript"), ("app.css", "text/css"), ("locales/nl.json", "application/json")):
+        code, h, _ = get(f"{base}/{name}")
+        assert code == 200 and h["Content-Type"] == kind + "; charset=utf-8"
 
 
 def test_path_traversal_blocked(base):
