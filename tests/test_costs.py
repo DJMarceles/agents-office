@@ -637,3 +637,29 @@ def test_hours_that_could_not_be_saved_are_tried_again(world, monkeypatch):
     os.unlink(month)
     s.collect()
     assert os.path.getsize(month) >= before
+
+
+@pytest.mark.parametrize("trouble", ["usage", "scan", "book"])
+def test_old_usage_counts_when_the_first_reading_failed(world, monkeypatch, trouble):
+    import sqlite3
+
+    from office import usage
+    cfg, log, make, _ = world
+    f = log("a", [answer(-80 * 86400, "a1", 10), answer(60, "a2", 10)])
+    s = stats.Stats(cfg, discover_files, project_key, project_name, project_id)
+
+    def fails(*_, **__):
+        raise (OSError if trouble == "scan" else sqlite3.OperationalError)("for a moment")
+    if trouble == "book":
+        s.usage.db.close()
+        s.usage.db, s.usage.tried = None, time.time()
+        real = s.usage._done
+        s.usage._done = lambda now: (setattr(s.usage, "tried", 0), real(now))
+    else:
+        monkeypatch.setattr(*{"usage": (usage, "claude_answer"), "scan": (stats, "scan_log")}[trouble], fails)
+    s.collect()
+    monkeypatch.undo()
+    s.collect()
+    assert f.exists() and sum(r["output"] for r in s.usage.rows(DAY - dt.timedelta(100), DAY)) == 20
+    s.usage.done(time.time() + 70 * 86400)
+    assert s.usage.db.execute("select count(*) from answer").fetchone()[0] == 0       # closed off later all the same

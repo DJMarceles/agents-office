@@ -14,7 +14,7 @@ const now = new Date(), y = now.getFullYear(), m = now.getMonth();
 const PRESETS = [["This month", new Date(y, m, 1), now], ["Last month", new Date(y, m - 1, 1), new Date(y, m, 0)], ["Last 7 days", new Date(y, m, now.getDate() - 6), now], ["This year", new Date(y, 0, 1), now], ["Last 12 months", new Date(y - 1, m, now.getDate() + 1), now]]
   .map(([l, a, b]) => [l, iso(a), iso(b)]);
 const picked = new Set(), names = store.get("names", {});
-let data = null, seq = 0, tab = store.get("tab", "client"), costs = null, prices = null, problem = "";
+let data = null, seq = 0, tab = store.get("tab", "client"), costs = null, prices = null, problem = "", busy = false;
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json()).catch(() => ({ error: t("The office does not respond. Is it still running?") }));
 const settings = () => ({ rate: parseRate($("rate").value), own: $("own").checked, ownRate: parseRate($("ownRate").value), vat: UI.vat && $("vat").checked ? UI.vat : 0 });
@@ -24,10 +24,13 @@ const nameOf = (p) => names[p.id] || p.name;
 async function load() {
   const from = $("from").value, to = $("to").value, mine = ++seq;
   for (const b of $("presets").children) b.classList.toggle("on", b.dataset.a === from && b.dataset.b === to);
-  if (!from || !to || from > to) { data = costs = null; problem = ""; $("warn").textContent = t("Pick a start date before the end date."); return draw(); }
+  if (!from || !to || from > to) { busy = false; data = costs = null; problem = ""; $("warn").textContent = t("Pick a start date before the end date."); return draw(); }
+  busy = true;                       // until everything has arrived the page keeps showing the previous overview, and nothing can be saved
+  for (const id of ["pdf", "csv", "costCsv"]) $(id).disabled = true;
   const ask = { from, to, projects: [...picked] }, more = tab === "costs" || $("tokens").checked;
   const [r, k, p] = await Promise.all([post("/api/hours", ask), more && post("/api/costs", ask), tab === "costs" && !prices && post("/api/prices", {})]);
   if (mine !== seq) return;          // something else was picked in the meantime
+  busy = false;
   data = r.error ? null : r;
   costs = !k || k.error ? null : k;
   problem = more ? r.error || k.error || "" : "";
@@ -54,6 +57,7 @@ function drawList() {
 }
 
 function draw() {
+  if (busy) return;                  // the new projects are ticked already, but their hours and models are still on their way
   document.body.dataset.tab = tab; $("doc").classList.toggle("wide", tab === "costs");
   for (const b of document.querySelectorAll("[role=tab]")) b.setAttribute("aria-selected", b.dataset.tab === tab);
   $("intro").textContent = t(tab === "costs" ? "Tick the projects you want to calculate. This never ends up in the document for your client." : "Tick the projects. Only those end up in the document.");
@@ -78,7 +82,7 @@ function draw() {
       <tfoot><tr><td>${T(pay && o.vat ? "Total excluding VAT" : "Total")}</td>${cell(clock(sum.minutes))}${o.own ? cell(clock(sum.own)) : ""}${pay ? cell(money(sum.amount)) : ""}</tr>${pay && o.vat ? foot(T("VAT {n}%", { n: o.vat }), money(sum.vat)) + foot(T("Total including VAT"), money(sum.total), "grand") : ""}</tfoot></table>
     ${pay ? `<p class="hint">${o.own ? T("Rate: {a} per agent hour, {b} per hour of guidance, charged per minute.", { a: money(cents(o.rate)), b: money(cents(o.ownRate)) }) : T("Rate: {a} per agent hour, charged per minute.", { a: money(cents(o.rate)) })}</p>` : ""}
     ${$("daily").checked ? `<h2>${T("Per day")}</h2><table class="day"><thead><tr>${th("Date")}${th("Project", "l")}${th("Agent hours")}${o.own ? th("Guidance") : ""}</tr></thead><tbody>${data.rows.filter((r) => r.minutes || o.own && r.own).map((r) => `<tr><td>${esc(nice(r.day, { weekday: "short", day: "numeric", month: "short", year: "numeric" }))}</td><td class="l" data-label="${esc(r.id)}">${esc(nameOf(byId.get(r.id)))}</td>${cell(clock(r.minutes))}${o.own ? cell(clock(r.own)) : ""}</tr>`).join("")}</tbody></table>` : ""}
-    ${!$("tokens").checked ? "" : costs && !costs.closed ? usedModels() : `<h2>${T("AI models used")}</h2><p class="hint"><b>${T(costs || problem ? "The models could not be loaded. Refresh this page before you use this document." : "Loading…")}</b></p>`}
+    ${!$("tokens").checked ? "" : costs && !costs.closed ? usedModels() : `<h2>${T("AI models used")}</h2><p class="hint"><b>${T("The models could not be loaded. Refresh this page before you use this document.")}</b></p>`}
     <section class="how"><p><b>${T("How was this measured?")}</b> ${T("Agent hours are the time in which AI agents worked on the project, taken from the timestamps in their own logs. Silences longer than 5 minutes do not count, or longer than 30 minutes if a command was still running. Time in which an agent waited for an answer does not count.")}</p>
       <p>${T("If several agents worked at the same time, their hours are added up. Elapsed time, with at least one agent busy, is {n} hours.", { n: clock(data.elapsed) })}</p>
       ${o.own ? `<p>${T("Guidance is the time spent steering the agents (per block of 10 minutes) and reviewing their answers in the chat.")}</p>` : ""}

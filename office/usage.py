@@ -128,6 +128,7 @@ class UsageBook:
         if folder:
             os.makedirs(folder, exist_ok=True)
             self.ready()
+        self.missed = False       # a log could not be read this round: do not close off old days yet, or its old usage never counts
 
     def ready(self) -> bool:
         """Opens the book; if that fails it is tried again every minute, so that a short lock does not stop the count for weeks."""
@@ -197,6 +198,7 @@ class UsageBook:
         except sqlite3.DatabaseError:
             db.close()
             raise
+        self.missed = True                          # opened halfway through a round: earlier logs were not counted
         self.db, self.seen = db, {}                 # it may be yesterday's copy: compare every log with it again
 
     def _damaged(self):
@@ -236,7 +238,11 @@ class UsageBook:
 
     def read(self, f: dict, key: str | None):
         """Reads what was added since last time. Position and counts go into the book together, or neither does."""
-        self._watched(self._read, f, key)
+        try:
+            self._watched(self._read, f, key)
+        except Exception:
+            self.missed = True
+            raise
 
     def done(self, now: float):
         """After every round: clear out separate answers, remember gaps and make a copy once a day."""
@@ -251,7 +257,10 @@ class UsageBook:
             raise
 
     def _read(self, f: dict, key: str | None):
-        if not self.ready() or self.seen.get(f["path"]) == (f["size"], key):
+        if not self.ready():
+            self.missed = True
+            return
+        if self.seen.get(f["path"]) == (f["size"], key):
             return
         name = log_id(f["path"])
         with self.lock, self.db:
@@ -297,6 +306,7 @@ class UsageBook:
     def _done(self, now: float):
         if not self.ready():
             return
+        missed, self.missed = self.missed, False
         with self.lock:
             with self.db:
                 last, today = self.info("last"), time.strftime("%Y-%m-%d", time.localtime(now))
@@ -312,8 +322,9 @@ class UsageBook:
                     self.info("since", since)
                 if self.info("day") == today:
                     return
-                self.info("closed", now - RAW_DAYS * 86400)
-                self.db.execute("delete from answer where t < ?", (now - RAW_DAYS * 86400,))
+                if not missed:
+                    self.info("closed", now - RAW_DAYS * 86400)
+                    self.db.execute("delete from answer where t < ?", (now - RAW_DAYS * 86400,))
             tmp = self.copy + ".tmp"
             if os.path.exists(tmp):
                 os.remove(tmp)

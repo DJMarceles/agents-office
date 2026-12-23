@@ -279,6 +279,7 @@ class Stats:
             try:
                 new = scan_log(f["path"], rec or {})
             except OSError:
+                self.usage.missed = True
                 continue
             new["key"] = self.project_key(new["cwd"])
             if not ignored(self.cfg, new["cwd"]):
