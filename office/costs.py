@@ -37,7 +37,8 @@ def _text(s) -> str:
 
 
 class CostDesk:
-    def __init__(self, folder, book, usage, project_id, project_name, load, save, currency="EUR"):
+    def __init__(self, folder, book, usage, project_id, project_name, load, save, currency="EUR", helper=lambda k: None):
+        self.helper = helper          # folder -> name of a helper program (costs tokens, but gets no agent hours on purpose), or None
         self.folder, self.book, self.usage, self.currency = folder, book, usage, currency
         self.project_id, self.project_name, self._save = project_id, project_name, save
         self.path = os.path.join(folder, "own-prices.json") if folder else ""
@@ -113,6 +114,11 @@ class CostDesk:
             month = (_month_end(month) + dt.timedelta(1)).isoformat()[:7]
         return out
 
+    def _no_hours(self, key: str) -> tuple[str, str]:
+        """Kind and name of usage without measured hours. Hours are never made up here."""
+        name = self.helper(key)
+        return ("helper", name) if name else ("untimed", self.project_name(key) if key else t_("unknown project"))
+
     def report(self, first: dt.date, last: dt.date, picked: set[str]) -> dict:
         a, b = first.isoformat(), last.isoformat()
         with self.lock:
@@ -131,17 +137,30 @@ class CostDesk:
             if (pid, d) not in answers:
                 untracked[pid] = untracked.get(pid, 0) + m
         models: dict = {}
-        for r in chosen:
-            m = models.setdefault(r["pid"], {}).setdefault(r["model"], {"model": r["model"], "source": r["source"], "minutes": 0.0, "n": 0, "in": 0, "out": 0, "read": 0, "write": 0,
+
+        def add(group: str, r: dict, spent: float):
+            m = models.setdefault(group, {}).setdefault(r["model"], {"model": r["model"], "source": r["source"], "minutes": 0.0, "n": 0, "in": 0, "out": 0, "read": 0, "write": 0,
                                                                        "unknown": 0, "api": 0.0, "paid": 0.0})
-            # hours per model are an estimate: the hours of that day, divided by the number of answers
-            m["minutes"] += minutes.get((r["pid"], r["day"]), 0) * r["n"] / answers[r["pid"], r["day"]]
+            m["minutes"] += spent
             for k, v in (("n", r["n"]), ("in", r["input"]), ("out", r["output"]), ("read", r["read"]), ("write", r["write5"] + r["write60"]), ("paid", r["paid"] or 0)):
                 m[k] += v
             if r["api"] is None:
                 m["unknown"] += r["tokens"]
             else:
                 m["api"] += r["api"]
+        for r in chosen:
+            # hours per model are an estimate: the hours of that day, divided by the number of answers
+            add(r["pid"], r, minutes.get((r["pid"], r["day"]), 0) * r["n"] / answers[r["pid"], r["day"]])
+        # everything that is not ticked shares in what you pay as well; otherwise part of the amount seems to have vanished
+        timed, rest = {p["id"] for p in hours["projects"]}, {}
+        for r in rows:
+            if r["pid"] in picked:
+                continue
+            kind, name = ("other", "") if r["pid"] in timed else self._no_hours(r["k"])
+            g = rest.setdefault(f"{kind}|{name}", {"kind": kind, "name": name, "ids": set(), "unpaid": False})
+            g["ids"].add(r["pid"])
+            g["unpaid"] |= r["paid"] is None
+            add(f"{kind}|{name}", r, 0)
         status = self.usage.status()
         shown = {p["id"]: p for p in hours["projects"] if p["id"] in picked}
         for r in chosen:
@@ -149,6 +168,8 @@ class CostDesk:
         return {"from": a, "to": b, "since": status.get("since", {}), "gaps": [g for g in status.get("gaps", []) if g[0] <= b and g[1] >= a],
                 "projects": [{**{k: p[k] for k in ("id", "name", "minutes", "own")}, "untracked": untracked.get(p["id"], 0), "models": sorted(models.get(p["id"], {}).values(), key=lambda m: -(m["api"] + m["paid"]))}
                              for p in shown.values()],
+                "rest": [{"kind": g["kind"], "name": g["name"], "count": len(g["ids"]), "unpaid": g["unpaid"], "models": list(models[k].values())}
+                         for k, g in sorted(rest.items(), key=lambda x: (("other", "helper", "untimed").index(x[1]["kind"]), x[0]))],
                 "undivided": undivided, "unpaid": sorted({(r["day"][:7], r["source"]) for r in chosen if r["paid"] is None}),
                 "fast_unknown": sorted({r["model"] for r in chosen if r["fast_unknown"]}), "rate_guessed": sorted({r["day"][:7] for r in chosen if r["rate_guessed"]}),
                 "no_rate": any(r["no_rate"] for r in chosen), "running": b[:7] >= time.strftime("%Y-%m"),
@@ -185,7 +206,8 @@ class CostDesk:
         names = {p["id"]: p["name"] for p in hours["projects"]}
         for r in rows:
             if r["pid"] not in names:
-                names[r["pid"]] = self.project_name(r["k"]) if r["k"] else t_("unknown project")
+                kind, name = self._no_hours(r["k"])
+                names[r["pid"]] = t_("{name} (helper program)", name=name) if kind == "helper" else name
         day: dict = {(r["day"], r["id"]): {"min": r["minutes"], "own": r["own"], "rows": []} for r in hours["rows"]}
         for r in rows:
             day.setdefault((r["day"], r["pid"]), {"min": 0, "own": 0, "rows": []})["rows"].append(r)

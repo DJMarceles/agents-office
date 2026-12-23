@@ -1,6 +1,6 @@
 // Agents Office · The "Costs and profit" tab: only for yourself. Draws the result and saves your own prices and the amounts you paid.
 import { LOCALE, UI, esc, t } from "./i18n.js";
-import { cents, clock, costSummary, money, readNumber, share, tokens } from "./hours-calc.js";
+import { cents, clock, costSummary, money, readNumber, restName, share, tokens } from "./hours-calc.js";
 
 const T = (s, v) => esc(t(s, v)), CUR = UI.currency;
 const month = (m) => new Date(m + "-15T12:00:00").toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
@@ -17,12 +17,20 @@ function months(from, to) {
 
 export function costPage(el, { costs, prices, o, save }) {
   if (!costs || !costs.projects.length) { el.innerHTML = `<p class="empty">${T("Tick one or more projects on the left to see the costs.")}</p>`; return; }
-  const { lines, total, models } = costSummary(costs.projects, o), paid = !costs.unpaid.length;
+  const { lines, total, models, rest, all } = costSummary(costs.projects, o, costs.rest), paid = !costs.unpaid.length;
   const amount = (c) => `<span class="${c < 0 ? "neg" : ""}">${money(c)}</span>`, pct = (a, b) => (share(a, b) === null ? "" : `<small>${share(a, b)}%</small>`);
   const api = (l) => (l.none ?? (l.unknown && !l.api) ? `<span class="dim">${T("unknown")}</span>` : l.unknown || l.untracked ? `${money(l.api)}<small>${T("incomplete")}</small>` : money(l.api));
   const priced = (v) => (v === null ? "" : money(v)), known = (l) => paid && !l.untracked;
   const row = (l, name = l.name) => `<td>${esc(name)}</td><td>${clock(l.minutes)}</td><td>${tokens(l.tokens)}</td><td>${api(l)}</td><td>${priced(l.perHour)}</td><td>${priced(l.floor)}</td>`
     + (o.rate ? `<td>${money(l.revenue)}</td><td>${l.none ? "" : amount(l.marginApi) + pct(l.marginApi, l.revenue)}</td>` : "") + `<td>${known(l) ? money(l.paid) : `<span class="dim">${T(paid ? "unknown" : "not filled in")}</span>`}</td>` + (o.rate ? `<td>${known(l) ? amount(l.profit) + pct(l.profit, l.revenue) : ""}</td>` : "");
+  const HOURS = { other: "not included", helper: "none", untimed: "not measured" }, whole = paid && !all.unpaid;
+  const extra = !rest.length ? "" : [...rest, all].map((l) => { const sum = l === all;
+    return `<tr class="${sum ? "all" : "rest"}"><td>${sum ? T("Everything together") : esc(restName(l))}</td><td>${sum ? "" : `<span class="dim">${T(HOURS[l.kind])}</span>`}</td><td>${tokens(l.tokens)}</td><td>${api(l)}</td><td></td><td></td>${o.rate ? "<td></td><td></td>" : ""}`
+      + `<td>${(sum ? whole : !l.unpaid) ? money(l.paid) : `<span class="dim">${T("not filled in")}</span>`}</td>${o.rate ? `<td>${sum && whole && l.profit !== null ? amount(l.profit) : ""}</td>` : ""}</tr>`; }).join("");
+  const helpers = rest.filter((l) => l.kind === "helper"), loose = rest.filter((l) => l.kind === "untimed"), why = [];
+  if (rest.length) why.push(T("Everything together is what you paid for all recorded usage in this period. With whole months it is exactly the amount of those months.") + (o.rate && whole && all.profit !== null ? " " + T("The profit there is after everything that has no hours.") : ""));
+  if (helpers.length) why.push(T("A helper program ({list}) runs in the background of your sessions. It uses tokens of your subscription but does not work on a project, so it gets no hours on purpose.", { list: names(helpers.map((l) => l.name)) }));
+  if (loose.length) why.push(T("For {list} there are tokens but no measured hours. How long that took is unknown and is not estimated.", { list: names(loose.map((l) => l.name)) }));
   const unknown = models.filter((m) => m.unknown), missing = costs.no_rate || total.incomplete, notes = [];
   if (costs.no_rate) notes.push(T("Token prices are in dollars and the office does not know a rate for {cur}. Fill in the exchange rate below; until then the costs are unknown.", { cur: CUR }));
   else if (unknown.length) notes.push(T("Incomplete: no price is known for {n}% of the tokens ({models}). The real costs are therefore higher. Fill in the price below.", { n: share(total.unknown, total.tokens) || "<1", models: names(unknown.map((m) => m.model)) }));
@@ -56,7 +64,8 @@ export function costPage(el, { costs, prices, o, save }) {
     ${verdict}${notes.map((n) => `<div class="box note">${n}</div>`).join("")}
     ${paid ? "" : `<div class="box">${T("What you really pay has not been filled in yet for {list}. Until then you see a margin based on API value and no profit.", { list: names([...new Set(costs.unpaid.map((u) => SRC[u[1]] || u[1]))]) })} <a href="#paid">${T("Fill in now")}</a></div>`}
     <h2>${T("Per project")}</h2>
-    <div class="scroll"><table>${th([T("Project"), T("Agent hours"), T("Tokens"), T("API value"), T("Per agent hour"), T("Minimum rate"), ...(o.rate ? [T("Revenue"), T("Margin on API value")] : []), T("Actually paid"), ...(o.rate ? [T("Profit")] : [])])}<tbody>${lines.map((l) => `<tr>${row(l)}</tr>`).join("")}</tbody><tfoot><tr>${row(total, t("Total"))}</tr></tfoot></table></div>
+    <div class="scroll"><table>${th([T("Project"), T("Agent hours"), T("Tokens"), T("API value"), T("Per agent hour"), T("Minimum rate"), ...(o.rate ? [T("Revenue"), T("Margin on API value")] : []), T("Actually paid"), ...(o.rate ? [T("Profit")] : [])])}<tbody>${lines.map((l) => `<tr>${row(l)}</tr>`).join("")}</tbody><tfoot><tr>${row(total, t(rest.length ? "Total ticked" : "Total"))}</tr>${extra}</tfoot></table></div>
+    ${why.map((x) => `<p class="hint">${x}</p>`).join("")}
     <h2>${T("Per model")}</h2>
     <div class="scroll"><table>${th([T("Model"), T("Agent hours (estimated)"), T("Input"), T("Output"), T("Cache read"), T("Cache write"), T("API value"), T("Per agent hour")])}<tbody>${models.map((m) =>
       `<tr><td>${esc(m.model)}</td><td>${clock(Math.round(m.minutes))}</td><td>${tokens(m.in)}</td><td>${tokens(m.out)}</td><td>${tokens(m.read)}</td><td>${tokens(m.write)}</td><td>${api({ ...m, api: cents(m.api) })}</td><td>${m.minutes >= 1 && !m.unknown ? money(cents(m.api * 60 / m.minutes)) : ""}</td></tr>`).join("")}</tbody></table></div>

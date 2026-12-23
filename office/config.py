@@ -58,6 +58,12 @@ def ignored(cfg: dict, path: str | None) -> bool:
     return bool(path) and any(path == d or path.startswith(d.rstrip("/") + "/") for d in cfg.get("ignore_dirs") or ())
 
 
+def helper_name(cfg: dict, path: str | None) -> str | None:
+    """Name of the helper program this folder belongs to: "claude-mem" for everything under ~/.claude-mem."""
+    own = [d.rstrip("/") for d in cfg.get("ignore_dirs") or () if ignored({"ignore_dirs": [d]}, path)]
+    return os.path.basename(max(own, key=len)).lstrip(".") if own else None
+
+
 def _read(path: str) -> dict:
     """A missing file is fine; a broken one is not: silently ignoring your settings would hide the mistake."""
     if not os.path.isfile(path):

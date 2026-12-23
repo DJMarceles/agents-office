@@ -20,7 +20,7 @@ import time
 from datetime import timedelta
 
 from . import gitinfo
-from .config import ignored
+from .config import helper_name, ignored
 from .costs import CostDesk
 from .events import parse_ts
 from .hours import HourBook, log_id, midnight
@@ -194,7 +194,7 @@ class Stats:
         self.lock = threading.Lock()
         self.book = HourBook(cfg.get("hours_dir") or "", load_json, save_json)
         self.usage = UsageBook(cfg.get("hours_dir") or "")
-        self.costs = CostDesk(cfg.get("hours_dir") or "", self.book, self.usage, project_id, project_name, load_json, save_json, cfg.get("currency") or "EUR")
+        self.costs = CostDesk(cfg.get("hours_dir") or "", self.book, self.usage, project_id, project_name, load_json, save_json, cfg.get("currency") or "EUR", helper=lambda k: helper_name(cfg, k))
         self.ready, self.result = False, None
 
     # ---- categories (clients, internal, ...)

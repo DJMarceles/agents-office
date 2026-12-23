@@ -375,3 +375,35 @@ def test_hours_without_tokens_are_never_free():
     none, half, bit, line = json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout)
     assert none["none"] and none["perHour"] is None and none["floor"] is None and line.endswith("unknown,,,500.00,,,")
     assert half["incomplete"] and half["perHour"] == 1000 and half["floor"] == 2000 and bit is False
+
+
+def test_everything_you_pay_for_is_visible(world):
+    cfg, log, make, ask = world
+    cfg["ignore_dirs"] = ["/w/.chores"]
+    log("a", [START, answer(600, "a1", 4000)])
+    log("b", [START, answer(600, "b1", 4000)], project="client-b")
+    log("h", [START, answer(600, "h1", 4000)], project=".chores/folder")
+    log("q", [answer(0, "l1", 4000)], project="loose-question")
+    s = make()
+    assert s.costs.save_settings({"prices": [], "months": {DAY.isoformat()[:7]: {"claude": 100}}})
+    r, _ = ask(s, "client-a")
+    assert [(g["kind"], g["name"], g["count"], g["unpaid"]) for g in r["rest"]] == [("other", "", 1, False), ("helper", "chores", 1, False), ("untimed", "loose-question", 1, False)]
+    assert sum(m["paid"] for g in (*r["projects"], *r["rest"]) for m in g["models"]) == pytest.approx(100) and [p["name"] for p in r["projects"]] == ["client-a"]
+    hours = json.dumps(s.hours(DAY, DAY, {project_id("/w/client-a")}))
+    assert "chores" not in hours and "loose" not in hours            # never in the document for a client
+    diary = open(os.path.join(cfg["hours_dir"], "diary", f"diary-{DAY.isoformat()[:7]}.csv"), encoding="utf-8-sig").read()
+    assert "chores (helper program),0,0.00" in diary
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_table_adds_up_to_the_amount_paid():
+    js = f"""import {{ costSummary as c, costCsv }} from "{os.path.abspath('web/js/hours-calc.js')}";
+    const m = (paid) => [{{ model: "x", minutes: 60, n: 1, in: 1, out: 1, read: 1, write: 1, unknown: 0, api: 10, paid }}], o = {{ rate: 50, margin: 50 }};
+    const ps = ["a", "b"].map((id) => ({{ id, name: id, minutes: 60, own: 0, untracked: 0, models: m(100 / 3) }})), helper = {{ kind: "helper", name: "h", count: 1, unpaid: false, models: m(100 / 3) }};
+    const s = c(ps, o, [helper]), u = c([ps[0]], o, [{{ ...helper, kind: "other", name: "" }}, helper]);
+    console.log(JSON.stringify([[...s.lines, ...s.rest].map((l) => l.paid), s.all, s.total, u.all.profit, costCsv(ps, o, {{ from: "1", to: "2", rest: [helper] }}, true, false)]));"""
+    paid, whole, total, partly, text = json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert sorted(paid) == [3333, 3333, 3334] and whole["paid"] == 10000
+    assert total["perHour"] == 1000 and total["minutes"] == 120        # helper programs do not change the minimum rate
+    assert whole["profit"] == 0 and partly is None
+    assert "Everything together," in text and "h (helper program),,no measured hours," in text

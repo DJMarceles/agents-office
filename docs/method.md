@@ -41,7 +41,7 @@ An agent hour is not free, and the costs per hour differ a lot per model and per
 |---|---|---|
 | Tokens per model | measured | from the logs; an answer that is in two logs counts once |
 | API value | calculated | tokens × the official price on that day, converted with the average exchange rate of that month |
-| Actually paid | you fill it in | your subscriptions and API costs per month, divided over **all** your projects by API value |
+| Actually paid | you fill it in | your subscriptions and API costs per month, divided over **all** your projects by API value; usage that is not ticked or has no hours is shown below the total, so the table adds up to what you paid |
 | Agent hours per model | estimate | the hours of a day, divided by the number of answers per model |
 | Minimum rate | calculated | API value per agent hour ÷ (1 − the margin you want) |
 | Profit | calculated | revenue − actually paid − the cost price of your guidance, if you fill that in |
