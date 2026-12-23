@@ -12,12 +12,26 @@ _cache: dict = {}
 TTL = 10.0
 
 
-def _git(path, *args):
+# A project folder that someone sent you can bring its own .git/config, and git runs programs named in there.
+# The office looks at folders you never opened, so it switches all of that off.
+_SAFE = ("-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false")
+_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none", "GIT_TERMINAL_PROMPT": "0"}   # never fetch missing objects
+
+
+def run_git(path, *args, timeout=3, ok=(0,)) -> str | None:
+    """The only way the office starts git in your folders."""
     try:
-        r = subprocess.run(["git", "--no-optional-locks", "-C", path, *args], capture_output=True, text=True, timeout=3)
-        return r.stdout if r.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError):
+        r = subprocess.run(["git", "--no-optional-locks", *_SAFE, "-C", path, *args], capture_output=True, text=True,
+                           timeout=timeout, env={**os.environ, **_ENV})
+        return r.stdout if r.returncode in ok else None
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
+
+
+def _own_filters(path) -> bool:
+    """Does the project itself (not you, in your global settings) name programs that git would run on changed files?"""
+    out = run_git(path, "config", "--show-scope", "--includes", "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$", ok=(0, 1))
+    return out is None or any(ln.split("\t")[0] not in ("system", "global") for ln in out.splitlines() if ln.strip())
 
 
 def find_root(path: str | None) -> str | None:
@@ -50,11 +64,11 @@ def repo_info(path: str) -> dict | None:
         return hit[1]
     info = None
     if os.path.exists(os.path.join(path, ".git")):
-        branch = (_git(path, "symbolic-ref", "--short", "-q", "HEAD") or "").strip() or \
-            (_git(path, "rev-parse", "--short", "HEAD") or "").strip() or None
-        status = _git(path, "status", "--porcelain")
-        dirty = len([ln for ln in (status or "").splitlines() if ln.strip()])
-        log = (_git(path, "log", "-1", "--format=%s%x1f%ct") or "").strip()
+        branch = (run_git(path, "symbolic-ref", "--short", "-q", "HEAD") or "").strip() or \
+            (run_git(path, "rev-parse", "--short", "HEAD") or "").strip() or None
+        status = None if _own_filters(path) else run_git(path, "status", "--porcelain", "--ignore-submodules=all")
+        dirty = None if status is None else len([ln for ln in status.splitlines() if ln.strip()])
+        log = (run_git(path, "log", "-1", "--format=%s%x1f%ct") or "").strip()
         last = None
         if "\x1f" in log:
             subj, ct = log.split("\x1f", 1)

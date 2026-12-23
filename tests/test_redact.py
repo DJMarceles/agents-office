@@ -1,3 +1,5 @@
+import pytest
+
 from office.redact import MASK, cmd_head, redact, safe_path
 
 
@@ -48,3 +50,21 @@ def test_cmd_head_is_short_and_clean():
 
 def test_paths_are_not_mistaken_for_secrets():
     assert cmd_head("ls src/components/navigation/header_section.tsx") == "ls src/components/navigation/header_section.tsx"
+
+
+@pytest.mark.parametrize("cmd", [
+    "git clone https://bob:hunter2@example.com/r.git", "git push https://x-access-token:hunter2@example.com/a/b main", "git clone https://hunter2@example.com/a/b",
+    "psql 'postgres://admin:hun/hunter2@db/x'", "mongosh mongodb+srv://a:hunter2@h/x", "redis-cli -u redis://:hunter2@h:6379/0", "redis-cli -a hunter2 ping",
+    "curl -H 'Authorization: Token hunter2' https://x.example/a", ["curl", "-H", "Authorization: Token hunter2 x"], "curl -H 'Cookie: a=1; b=hunter2' h",
+    "curl -u admin:hunter2 https://x.example", "curl -su 'admin:is hunter2' h", "curl --user=bob:hunter2 h", "curl -H 'X-Api-Key: hunter2' h", 'curl -H "PRIVATE-TOKEN: hunter2" h',
+    "docker login -u bob -p hunter2 reg.example", "sshpass -p hunter2 ssh a@b", "mysql -uroot -phunter2 db", "tool --access-token hunter2 x", "curl https://hooks.example/services/T0/B0/hunter2",
+])
+def test_no_password_in_a_shortened_command(cmd):
+    assert "hunter2" not in cmd_head(cmd)
+
+
+def test_ordinary_commands_stay_readable():
+    assert cmd_head("docker run -p 8080:80 img") == "docker run -p 8080:80 img"
+    assert cmd_head("open http://localhost:3000/a?b=c && ls") == "open http://localhost:3000/… && ls"
+    assert cmd_head("python3 -u main.py") == "python3 -u main.py"
+    assert redact("fix(auth): token refresh") == "fix(auth): token refresh"

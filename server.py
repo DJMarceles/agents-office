@@ -94,6 +94,8 @@ def make_handler(cfg, builder: StateBuilder):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self._guard_headers()
+            if self.close_connection:
+                self.send_header("Connection", "close")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -120,7 +122,14 @@ def make_handler(cfg, builder: StateBuilder):
         def do_HEAD(self):
             self.do_GET()
 
+        def _length(self) -> int:
+            """Length of the body, or -1 if we cannot tell where it ends."""
+            n = self.headers.get_all("Content-Length") or ["0"]
+            return int(n[0]) if len(n) == 1 and re.fullmatch(r"[0-9]{1,9}", n[0]) and not self.headers.get("Transfer-Encoding") else -1
+
         def do_GET(self):
+            if self._length():      # a body we do not read must never be taken for the next request
+                self.close_connection = True
             if not self._host_ok():
                 return self._json({"error": "no access"}, 403)
             url = urlparse(self.path)
@@ -172,15 +181,20 @@ def make_handler(cfg, builder: StateBuilder):
 
         def do_POST(self):
             """Only: put a project in a category, choose an assumption, ask for hours, or bring a window to the front. Other websites in your browser may not do this."""
+            # One POST per connection. Otherwise a website could hide a second request in the part of the body that we do not read,
+            # and write the Host and Origin of that one itself.
+            self.close_connection = True
             origin, host = self.headers.get("Origin") or "", self.headers.get("Host") or ""
-            try:
-                n = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY.get(self.path, 500) else {}
-            except ValueError:
-                body = {}
             if not self._host_ok() or origin != "http://" + host \
                     or (self.headers.get("Content-Type") or "").split(";")[0] != "application/json":
                 return self._json({"error": "no access"}, 403)
+            n = self._length()
+            if not 0 <= n <= MAX_BODY.get(self.path, 500):
+                return self._json({"error": "too large"}, 413)
+            try:
+                body = json.loads(self.rfile.read(n)) if n else {}
+            except ValueError:
+                return self._json({"error": "no valid JSON"}, 400)
             if self.path == "/api/open" and isinstance(body, dict):
                 if cfg.get("sample"):
                     return self._json({"ok": False, "text": i18n.t("Sample data: there is no real window behind this agent.")})

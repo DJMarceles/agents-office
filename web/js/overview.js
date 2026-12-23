@@ -64,7 +64,7 @@ export function createOverview(root, { save }) {
     const b = e.target.closest("[data-win],[data-metric]");
     if (b) { if (b.dataset.win) win = b.dataset.win; else metric = b.dataset.metric; render(); }
   });
-  root.addEventListener("change", (e) => { if (e.target.dataset.project) { const { project } = e.target.dataset, part = e.target.value; e.target.blur(); save("/api/category", { project, part }).then((st) => { if (st) { data = { ...data, stats: st }; sig = ""; render(); } }); } });
+  root.addEventListener("change", (e) => { if (e.target.dataset.project) { const { project } = e.target.dataset, part = e.target.value; e.target.blur(); save("/api/category", { project, category: part }).then((st) => { if (st) { data = { ...data, stats: st }; sig = ""; render(); } }); } });
   const over = (e) => { const c = e.target.closest?.(".col"); tip.classList.toggle("hidden", !c); if (c) { tip.textContent = c.dataset.tip; const r = c.getBoundingClientRect(), p = tip.parentElement.getBoundingClientRect(); tip.style.left = Math.min(p.width - 130, Math.max(130, r.left - p.left + r.width / 2)) + "px"; tip.style.top = r.top - p.top - 34 + "px"; } };
   root.addEventListener("mouseover", over); root.addEventListener("focusin", over);
   return { show, isOpen: () => open, update(st) { data = st; render(); } };

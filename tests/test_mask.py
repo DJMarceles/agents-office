@@ -27,3 +27,11 @@ def test_replaces_names_and_keeps_counts():
     assert out["counts"]["active"] == 2 and out["agents"][0]["status"] == "active" and out["agents"][0]["activity"] == "coding"
     assert out["rooms"][0]["name"] == out["agents"][0]["project_name"] == out["offstage"][0]["project_name"] == "Project 1"
     assert out["bots"][0]["name"] == "Muse"
+
+
+def test_hours_page_reads_privacy_mode_the_way_the_office_writes_it():
+    web = os.path.join(os.path.dirname(__file__), "..", "web")
+    with open(os.path.join(web, "app.js"), encoding="utf-8") as a, open(os.path.join(web, "js", "hours.js"), encoding="utf-8") as h:
+        office, hours = a.read(), h.read()
+    assert 'localStorage.setItem(k, v ? "1" : "0")' in office and 'remember("office.mask", on)' in office
+    assert 'localStorage.getItem("office.mask") === "1"' in hours and 'addEventListener("storage"' in hours

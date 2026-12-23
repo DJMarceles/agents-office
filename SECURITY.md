@@ -11,7 +11,7 @@ Your agents' logs contain client names, code and sometimes keys. This page says 
 | git in your project folders | branch, number of changed files, commit titles and counts |
 | `bots.json`, `bots_dirs` (optional) | names of your own bots |
 
-It only reads these. It never changes a log or a repository.
+It only reads these. It never changes a log or a repository. Git can run programs that a project names in its own `.git/config`; the office switches that off, because it also looks at folders you have not opened yet. If a project brings its own filters, the office does not count its changed files.
 
 ## What it keeps
 
@@ -39,8 +39,8 @@ The hook in `cloud/` sends from a cloud environment to your relay: project name,
 ## What protects you
 
 - **Only this computer.** The server refuses to start on an address that others can reach.
-- **Other websites cannot read along.** Every request must be addressed to `127.0.0.1` or `localhost`, which stops DNS rebinding. Changes are only accepted from the office's own page.
-- **Redaction.** `office/redact.py` masks keys, tokens and passwords and shortens paths and commands before they reach the browser. It works with patterns, so it can miss an unusual key.
+- **Other websites cannot read along.** Every request must be addressed to `127.0.0.1` or `localhost`, which stops DNS rebinding. Changes are only accepted from the office's own page, one per connection.
+- **Redaction.** `office/redact.py` masks keys, tokens and passwords, shortens paths and commands, and shows only the host of a web address before they reach the browser. It works with patterns, so it can miss an unusual key.
 - **No outside code.** Three.js is included; the page may not load anything from another server.
 - **Leak scan.** `tools/leakscan.py` looks for keys, e-mail addresses, home folders, unknown web addresses and your own list of words, before a commit and again on GitHub.
 

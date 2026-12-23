@@ -113,7 +113,9 @@ function download(content) {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-if (localStorage.getItem("office.mask") === "true") {
+// switched on in the office while this page is open: hide this page too
+addEventListener("storage", (e) => { if (e.key === "office.mask" || e.key === null) location.reload(); });
+if (localStorage.getItem("office.mask") === "1") {
   // privacy mode promises that no real project name is shown anywhere
   $("side").remove(); document.body.style.display = "block";
   $("doc").innerHTML = `<p class="empty">${T("Privacy mode is on. Turn it off in the office and refresh this page to make an hours overview.")}</p>`;

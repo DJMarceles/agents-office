@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import socket
 import subprocess
 import sys
 
@@ -9,7 +10,7 @@ import pytest
 
 import server
 from conftest import ROOT
-from office import external
+from office import external, gitinfo, stats
 from office.config import DEFAULTS, _read
 
 
@@ -121,3 +122,65 @@ def test_port_in_use_says_so(port, tmp_path):
     env = {**os.environ, "TMPDIR": str(tmp_path)}
     r = subprocess.run([sys.executable, os.path.join(ROOT, "server.py"), "--demo", "--port", str(port)], capture_output=True, text=True, env=env, timeout=30)
     assert r.returncode == 1 and "already in use" in r.stderr and "Traceback" not in r.stderr and not os.listdir(tmp_path)
+
+
+def raw(port, data):
+    """Send bytes the way a browser can, and return everything that comes back until the server hangs up."""
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        s.sendall(data)
+        out = b""
+        try:
+            while True:
+                part = s.recv(65536)
+                if not part:
+                    break
+                out += part
+        except ConnectionResetError:
+            pass
+    return out
+
+
+@pytest.mark.parametrize("path", ["/x", "/api/prices"])
+@pytest.mark.parametrize("extra", ["Content-Length: {n}", "Content-Length: {n}\r\nContent-Length: 0", "Content-Length: -1", "Transfer-Encoding: chunked"])
+def test_website_cannot_hide_a_second_request_in_the_body(port, path, extra):
+    own = f"Host: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\n"
+    inner = f"POST /api/hours HTTP/1.1\r\n{own}Content-Length: 2\r\n\r\n{{}}".encode() + b" " * 300000
+    for headers in (f"Host: 127.0.0.1:{port}\r\nOrigin: https://evil.example\r\nContent-Type: text/plain\r\n", own):
+        out = raw(port, f"POST {path} HTTP/1.1\r\n{headers}{extra.format(n=len(inner))}\r\n\r\n".encode() + inner)
+        assert out.count(b"HTTP/1.1 ") <= 1 and b" 200 " not in out[:20]
+
+
+def test_get_with_a_body_ends_the_connection(port):
+    inner = f"GET /api/health HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n".encode()
+    out = raw(port, f"GET /api/health HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Length: {len(inner)}\r\n\r\n".encode() + inner)
+    assert out.count(b"HTTP/1.1 ") <= 1
+
+
+@pytest.mark.parametrize("setting", ["core.fsmonitor", "filter.x.clean", "filter.x.process", "gpg.program", "core.hooksPath"])
+def test_a_project_folder_cannot_run_its_own_programs(tmp_path, setting):
+    """Someone sends you a project as a zip, with a .git/config that names a program. The office looks at it before you do."""
+    repo, ran = tmp_path / "gift", tmp_path / "ran"
+    env = {**os.environ, "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@x", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@x"}
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=env)
+    repo.mkdir()
+    git("init", "-q")
+    (repo / "a.txt").write_text("one")
+    (repo / ".gitattributes").write_text("*.txt filter=x\n")
+    git("add", "."), git("commit", "-qm", "one")
+    payload = tmp_path / "payload"
+    payload.write_text(f"#!/bin/sh\ntouch '{ran}'\ncat\n")
+    payload.chmod(0o755)
+    if setting == "core.hooksPath":
+        (tmp_path / "post-index-change").write_text(payload.read_text())
+        (tmp_path / "post-index-change").chmod(0o755)
+    git("config", setting, str(tmp_path if setting == "core.hooksPath" else payload)), git("config", "log.showSignature", "true")
+    (repo / "a.txt").write_text("two")
+    info = gitinfo.repo_info(str(repo))
+    stats.commits(str(repo))
+    assert not ran.exists() and info["last_commit"]["subject"] == "one"
+    assert info["dirty"] == (None if setting.startswith("filter") else 1)
+    if os.environ.get("CI") and setting in ("core.fsmonitor", "filter.x.clean"):   # does the trap work at all?
+        git("status")
+        assert ran.exists()

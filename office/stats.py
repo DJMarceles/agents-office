@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import threading
 import time
 from datetime import timedelta
@@ -157,11 +156,7 @@ def scan_log(path: str, rec: dict) -> dict:
 def commits(repo: str, since_days: int = KEEP_DAYS) -> list[tuple[str, float]]:
     """(hash, time) of your own commits; commits by others in a cloned repo do not count."""
     def git(*args):
-        try:
-            r = subprocess.run(["git", "--no-optional-locks", "-C", repo, *args], capture_output=True, text=True, timeout=15)
-            return r.stdout if r.returncode == 0 else ""
-        except (OSError, subprocess.SubprocessError):
-            return ""
+        return gitinfo.run_git(repo, *args, timeout=15) or ""
     me = git("config", "user.email").strip().lower()
     out = []
     for ln in git("log", "--all", f"--since={since_days} days ago", "--format=%H%x1f%ct%x1f%ae%x1f%ce").splitlines():
