@@ -43,7 +43,7 @@ An agent hour is not free, and the costs per hour differ a lot per model and per
 | API value | calculated | tokens × the official price on that day, converted with the average exchange rate of that month |
 | Actually paid | you fill it in | your subscriptions and API costs per month, divided over **all** your projects by API value; usage that is not ticked or has no hours is shown below the total, so the table adds up to what you paid |
 | Agent hours per model | estimate | the hours of a day, divided by the number of answers per model |
-| Minimum rate | calculated | API value per agent hour ÷ (1 − the margin you want) |
+| Minimum rate | calculated | API value per agent hour ÷ (1 − the margin you want). Hours without recorded tokens or without a known price are left out, so they do not make the rate look lower than it is |
 | Profit | calculated | revenue − actually paid − the cost price of your guidance, if you fill that in |
 
 **Why the minimum rate is based on API value and not on your subscription.** A subscription can be far cheaper than the API. That is your advantage, not a fixed fact: limits and prices change, and with more work you may need the API after all. A rate that only works with today's subscription is a rate that you cannot keep.

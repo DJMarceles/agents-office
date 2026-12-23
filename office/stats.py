@@ -148,6 +148,9 @@ def scan_log(path: str, rec: dict) -> dict:
                     done = 0.0
                 elif _ANSWER.search(ln):
                     done = t
+            else:
+                continue
+            break                                      # half a line: stop here, the rest may be written while we read
     return {"off": off, "cwd": cwd, "last": last, "open": waiting, "slots": sorted(slots), "mine": sorted(mine),
             "review": sorted(review), "done": done, "auto": auto, "v": VERSION,
             "iv": iv, "ended": ended, "parked": parked, "all_mine": sorted(all_mine), "all_review": sorted(all_review)}

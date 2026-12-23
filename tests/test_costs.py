@@ -407,3 +407,134 @@ def test_table_adds_up_to_the_amount_paid():
     assert total["perHour"] == 1000 and total["minutes"] == 120        # helper programs do not change the minimum rate
     assert whole["profit"] == 0 and partly is None
     assert "Everything together," in text and "h (helper program),,no measured hours," in text
+
+
+def test_missing_book_comes_back_from_the_copy(world):
+    cfg, log, make, ask = world
+    f = log("a", [START, answer(10, "m1", 400)])
+    s = make()
+    before = ask(s, "client-a")[1]
+    s.usage.done(time.time() + 86400)
+    s.usage.db.close()
+    f.unlink()
+    for n in os.listdir(cfg["hours_dir"]):
+        if n.startswith("usage.db"):
+            os.unlink(os.path.join(cfg["hours_dir"], n))
+    os.unlink(cfg["stats_file"])
+    state._scan_cache.clear()
+    assert before and ask(make(), "client-a")[1] == before
+
+
+def test_busy_while_restoring_keeps_the_good_copy(world, monkeypatch):
+    import sqlite3
+
+    from office import usage
+    cfg, log, make, ask = world
+    log("a", [START, answer(10, "m1", 400)])
+    s = make()
+    before = ask(s, "client-a")[1]
+    s.usage.done(time.time() + 86400)
+    s.usage.db.close()
+    path, copy = (os.path.join(cfg["hours_dir"], n) for n in ("usage.db", "usage.copy.db"))
+    with open(path, "wb") as fh:
+        fh.write(b"broken" * 500)
+    with open(copy, "rb") as fh:
+        good = fh.read()
+    real, calls = usage.UsageBook._open, []
+
+    def busy(self):
+        calls.append(1)
+        if len(calls) == 2:
+            raise sqlite3.OperationalError("database is locked")
+        real(self)
+    monkeypatch.setattr(usage.UsageBook, "_open", busy)
+    late = usage.UsageBook(cfg["hours_dir"])
+    with open(copy, "rb") as fh:
+        assert late.db is None and fh.read() == good
+    late.tried = 0
+    assert late.ready() and [r["output"] for r in late.rows(DAY, DAY)] == [400]
+    assert before
+
+
+def test_half_a_line_is_read_whole_next_time(world, monkeypatch):
+    """The rest of a line that is being written arrives between two reads."""
+    from office import usage
+    cfg, log, make, _ = world
+    f = log("a", [START, answer(60, "a1", 100)])
+    line = json.dumps({"cwd": "/w/client-a", **answer(120, "a2", 7)}).encode() + b"\n"
+    whole = f.read_bytes() + line
+
+    def slow(path, *a, **k):
+        fh = open(path, *a, **k)
+        if str(path) != str(f):
+            return fh
+
+        class Slow:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *x):
+                fh.close()
+
+            def __getattr__(self, n):
+                return getattr(fh, n)
+
+            def readlines(self, n):
+                got = fh.readlines(n)
+                if got and not got[-1].endswith(b"\n"):
+                    f.write_bytes(whole)
+                return got
+        return Slow()
+    for module, read in ((stats, lambda rec: stats.scan_log(str(f), rec)), (usage, None)):
+        f.write_bytes(whole[:-40])
+        monkeypatch.setattr(module, "open", slow, raising=False)
+        if read:
+            rec = read({})
+            assert rec["off"] == len(whole) - len(line)
+            assert read(rec)["off"] == len(whole)
+        else:
+            book = usage.UsageBook(cfg["hours_dir"])
+            for _ in range(2):
+                book.read({"path": str(f), "size": os.path.getsize(f), "source": "claude", "sub": False}, "/w/client-a")
+            assert sum(r["output"] for r in book.rows(DAY, DAY)) == 107
+
+
+def test_diary_keeps_the_old_file_when_tokens_would_be_emptied(world):
+    cfg, log, make, _ = world
+    log("a", [START, answer(60, "a1", 4000), answer(300, "a2", 100)])
+    s = make()
+    folder, month = os.path.join(cfg["hours_dir"], "diary"), DAY.isoformat()[:7]
+    kept = lambda: [n for n in os.listdir(folder) if n.startswith("diary-") and "-kept-" in n]  # noqa: E731
+    s.costs._write(month)
+    assert s.costs.save_settings({"prices": [{"model": "claude-opus-5-6", "since": "2026-01-01", "input": 0, "output": 0, "read": 0, "write5": 0, "write60": 0}], "months": {}})
+    s.costs._write(month)
+    assert not kept()                                         # another price is not a loss
+    s.usage.db.execute("delete from day")
+    s.costs._write(month)                                     # as many lines as before, but without tokens
+    assert len(kept()) == 1
+    with open(os.path.join(folder, kept()[0]), encoding="utf-8-sig") as fh:
+        assert ",4100," in fh.read()
+
+
+def test_paid_amount_is_divided_by_tokens_when_everything_is_free(world):
+    _, log, make, ask = world
+    log("a", [START, answer(60, "a1", 1000)])
+    log("b", [START, answer(60, "b1", 5000)], project="client-b")
+    s = make()
+    free = {"model": "claude-opus-5-6", "since": "2026-01-01", "input": 0, "output": 0, "read": 0, "write5": 0, "write60": 0}
+    assert s.costs.save_settings({"prices": [free], "months": {DAY.isoformat()[:7]: {"claude": 80}}})
+    m = ask(s, "client-a", "client-b")[1]
+    assert [round(m[p, "claude-opus-5-6"]["paid"], 2) for p in ("client-a", "client-b")] == [20, 60]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is missing")
+def test_unpriced_time_does_not_lower_the_rate_and_guidance_counts_as_revenue():
+    js = f"""import {{ costSummary as c, costCsv }} from "{os.path.abspath('web/js/hours-calc.js')}";
+    const m = (model, minutes, api, unknown) => ({{ model, minutes, n: 1, in: 100, out: 0, read: 0, write: 0, unknown, api, paid: 1 }});
+    const ps = [{{ id: "a", name: "a", minutes: 120, own: 60, models: [m("x", 60, 30, 0), m("y", 60, 0, 100)] }}], known = [{{ ...ps[0], models: [m("x", 120, 30, 0)] }}];
+    const o = {{ rate: 50, margin: 0 }}, g = {{ rate: 0, own: true, ownRate: 95, ownCost: 40, margin: 0 }}, line = (p, o) => costCsv(p, o, {{ from: "1", to: "2" }}, true, false).split("\\r\\n")[5].split(",");
+    console.log(JSON.stringify([c(ps, o).total, line(ps, o), line(known, g)]));"""
+    total, csv, guide = json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert (total["perHour"], total["floor"]) == (3000, 3000)         # 30.00 for the hour with a price, not 15.00 over both
+    assert csv[8:11] == ["30.00 (incomplete)"] * 3 and csv[12] == "70.00 (incomplete)"
+    assert guide[11:] == ["95.00", "25.00", "1.00", "54.00"]

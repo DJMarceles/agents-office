@@ -7,6 +7,7 @@ An amount per month stays valid until you fill in another one; zero is allowed t
 """
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import os
 import threading
@@ -34,6 +35,26 @@ def _text(s) -> str:
     if s[:1] in ("=", "+", "-", "@", "\t", "\r"):
         s = "'" + s
     return '"' + s.replace('"', '""') + '"' if any(c in s for c in '",;\n\r') else s
+
+
+def _content(raw: bytes) -> dict:
+    """Per line of a diary file (date and project, or date, project and model) what is in every column: the tokens, or 1 if something is filled in."""
+    text, out = raw.decode("utf-8-sig", "replace"), {}
+    for r in list(csv.reader(text.splitlines(), delimiter=";" if ";" in text.split("\n")[0] else ","))[1:]:
+        tokens = range(len(r) - 5, len(r) - 1)          # the last column is a value that follows the prices: that one may change
+        cells = [int(c) if n in tokens and c.isdecimal() else int(bool(c.strip("0.,"))) for n, c in enumerate(r[:-1])]
+        key = tuple(r[:2] if len(r) == 11 else r[:3])
+        out[key] = [a + b for a, b in zip(cells, out.get(key, [0] * len(cells)))]
+    return out
+
+
+def _loses(old: bytes, new: bytes) -> bool:
+    """Would something disappear from the diary by writing the new text?"""
+    try:
+        after = _content(new)
+        return any(k not in after or any(a < b for a, b in zip(after[k], v)) for k, v in _content(old).items())
+    except (csv.Error, ValueError):
+        return True
 
 
 class CostDesk:
@@ -102,9 +123,11 @@ class CostDesk:
             known = [r for r in rs if r["usd"] is not None and r["tokens"]]
             each = (sum(r["usd"] for r in known) / sum(r["tokens"] for r in known) if known else 0) or 1   # without a price the average per token counts
             weigh = [r["tokens"] * each if r["usd"] is None else r["usd"] for r in rs]
+            if not sum(weigh):                      # everything free: divide by tokens, so that the amount does not vanish
+                weigh = [r["tokens"] for r in rs] if any(r["tokens"] for r in rs) else [1] * len(rs)
             total = sum(weigh)
             for r, w in zip(rs, weigh):
-                r["paid"] = None if amount is None else amount * w / total if total else 0.0
+                r["paid"] = None if amount is None else amount * w / total
 
     def _undivided(self, rows: list[dict], month: str, last: str) -> list:
         """Months you paid for without any recorded usage: that money is in no project, so it has to be mentioned."""
@@ -237,7 +260,7 @@ class CostDesk:
                 old = fh.read()
             if old == text:
                 return
-            if old.count(b"\n") > text.count(b"\n"):
+            if _loses(old, text):
                 os.replace(path, f"{path[:-4]}-kept-{int(time.time())}.csv")   # something would disappear: the old one stays next to it
         elif len(lines) == 1:
             return

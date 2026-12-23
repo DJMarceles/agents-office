@@ -135,22 +135,47 @@ class UsageBook:
             return bool(self.db)
         self.tried = time.time()
         try:
-            self._open()
-        except sqlite3.OperationalError as exc:     # busy or impossible to open is something else than broken: hands off
+            if not os.path.exists(self.path) or not os.path.getsize(self.path):
+                self._restore()                     # the book is gone but yesterday's copy is not: never start empty then
+            for last_try in (False, False, True):
+                try:
+                    self._open()
+                    break
+                except sqlite3.OperationalError:    # busy or impossible to open is something else than broken: hands off
+                    raise
+                except sqlite3.DatabaseError:
+                    if last_try:
+                        raise
+                    # never write over a damaged book: put it aside and continue from yesterday's copy
+                    self._aside(self.path)
+                    if not self._restore():         # no copy, or it was damaged as well: start a new book from the logs that are still there
+                        self._aside(self.copy)
+        except (OSError, sqlite3.DatabaseError) as exc:
             print(f"Usage book cannot be opened right now: {exc}", flush=True)
-        except sqlite3.DatabaseError:
-            # never write over a damaged book: put it aside and continue from yesterday's copy
-            self._aside(self.path)
-            if os.path.exists(self.copy):
-                with open(self.copy, "rb") as a, open(self.path, "wb") as b:
-                    b.write(a.read())
-            try:
-                self._open()
-            except sqlite3.DatabaseError:           # the copy is damaged as well: start a new book from the logs that are still there
-                self._aside(self.path)
-                self._aside(self.copy)
-                self._open()
         return bool(self.db)
+
+    def _restore(self) -> bool:
+        """Puts yesterday's copy in place, if there is a sound one."""
+        if not os.path.exists(self.copy):
+            return False
+        tmp = self.path + ".tmp"
+        with open(self.copy, "rb") as a, open(tmp, "wb") as b:
+            b.write(a.read())
+        db = sqlite3.connect(tmp)
+        try:
+            sound = db.execute("pragma quick_check").fetchone()[0] == "ok"
+        except sqlite3.OperationalError:
+            raise
+        except sqlite3.DatabaseError:
+            sound = False
+        finally:
+            db.close()
+        if sound:
+            self._aside(self.path)                  # leftovers of the old book do not belong to this one
+            os.replace(tmp, self.path)
+        else:
+            os.remove(tmp)
+        return sound
 
     @staticmethod
     def _aside(path: str):
@@ -241,6 +266,9 @@ class UsageBook:
                             continue
                         if a and t >= closed:
                             self._add(lid, t, a)
+                    else:
+                        continue
+                    break                           # half a line: stop here, the rest may be written while we read
             self.db.execute("update log set k = ?, off = ?, state = ? where id = ?", (key, off, json.dumps(st), lid))
         self.seen[f["path"]] = (f["size"], key)
 
