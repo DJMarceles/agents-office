@@ -14,6 +14,10 @@ CALL = re.compile(r"(?<![\w.$])(?:tt?|t_|T|i18n\.t)\(")
 PLURAL = re.compile(r"(?<![\w.$])tn\((?:.{0,60}?),\s*" + LIT + r",\s*" + LIT)
 
 
+TILE = re.compile(r'\btile\((?:[^"`\n]|"–")*?, ' + LIT)          # these two hand their text to t() later on
+DOING = re.compile(r"const DOING = \{(.*?)\};", re.S)
+
+
 def first_argument(s, i):
     depth, quote, start = 0, None, i
     while i < len(s):
@@ -47,10 +51,11 @@ def texts():
             found += re.findall(LIT, re.sub(r'(?:===?|!==?)\s*"[^"]*"', "", first_argument(s, m.end())))
         for m in PLURAL.finditer(s):
             found += m.groups()
+        found += TILE.findall(s) + [k for m in DOING.finditer(s) if path.endswith("list.js") for k in re.findall(LIT, m[1])]
         keys.update((json.loads(f'"{k}"'), os.path.basename(path)) for k in found)
     for path in glob.glob(ROOT + "/web/*.html"):
         with open(path, encoding="utf-8") as fh:
-            s = re.sub(r"<script.*?</script>|<!--.*?-->", "", fh.read(), flags=re.S)
+            s = re.sub(r"<script\b.*?</script\b[^>]*>|<!--.*?--!?>", "", fh.read(), flags=re.S | re.I)
         for k in re.findall(r">([^<]+)<", s) + re.findall(r'(?:title|aria-label|placeholder)="([^"]+)"', s):
             k = html.unescape(k).strip()
             if re.search("[A-Za-z]{2}", k):

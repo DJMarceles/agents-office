@@ -29,6 +29,15 @@ def test_replaces_names_and_keeps_counts():
     assert out["bots"][0]["name"] == "Muse"
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_new_project_name_never_shows():
+    row = {"id": "p-0a1b", "name": "New secret name", "folder": "secretfolder", "own": True, "space": "studio", "part": "Clients", "d7": {"hours": 2}}
+    out = mask({"rooms": [{"id": "p-0a1b", "name": "New secret name", "studio": True, "path": "~/secretfolder"}],
+                "agents": [{"id": "claude-1", "kind": "claude", "project": "p-0a1b", "project_name": "New secret name", "reported": "secretfolder"}], "stats": {"projects": [row], "part_names": ["Clients"]}})
+    assert "secret" not in json.dumps(out).lower()
+    assert out["rooms"][0]["studio"] is True and out["rooms"][0]["name"] == out["stats"]["projects"][0]["name"] == "Project 1"
+
+
 def test_hours_page_reads_privacy_mode_the_way_the_office_writes_it():
     web = os.path.join(os.path.dirname(__file__), "..", "web")
     with open(os.path.join(web, "app.js"), encoding="utf-8") as a, open(os.path.join(web, "js", "hours.js"), encoding="utf-8") as h:

@@ -27,7 +27,8 @@ DEFAULTS = {
     "replay_tail_bytes": 2097152,
     "active_seconds": 90,
     "visible_hours": 24,
-    "max_rooms": 8,
+    "max_projects": 40,                 # the building draws at most this many rooms; what does not fit is shown as a number
+    "studio_words": ["music", "muziek", "podcast", "song", "soundtrack"],   # projects with these words work in the music studio
     "max_agents_per_room": 4,
     "max_on_break": 14,
     "long_turn_seconds": 10800,

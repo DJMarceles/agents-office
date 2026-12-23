@@ -2,21 +2,25 @@
 // Coordinates: local to the ground floor (x > W/2 is to the right of the building).
 import * as THREE from "three";
 import { C, rbox, cyl, sphere, mesh, rboxGeo, planeGeo, cylGeo, canvasTex, roundRect, FONT, glowSprite, bakeStatic } from "./kit.js";
+import { buildGym, buildYoga, gymSeats, yogaSeats } from "./gym.js";
 import { t } from "./i18n.js";
 import { plant, stool, sofa, lounger, parasol, signPlane, signTex, floorSurface, rug, textures, tree } from "./building.js";
 
-export const GARDEN = { x0: 15.4, x1: 37.6, z0: -8.6, z1: 9.4, gate: { x: 16.3, z: 3.8 }, front: 3.8, back: -2.9, cross: [17.0, 23.6, 30.6] };
+export const GARDEN = { x0: 15.4, x1: 37.6, z0: -8.6, z1: 20.4, gate: { x: 16.3, z: 3.8 }, front: 3.8, back: -2.9, cross: [17.0, 23.6, 30.6], south: 10.4, link: 25.9 };
 
 export const BREAKS = {
   lunch: { ico: "🥪", text: t("having lunch") }, coffee: { ico: "☕", text: t("drinking coffee") }, pingpong: { ico: "🏓", text: t("playing table tennis") },
   pool: { ico: "🎱", text: t("playing pool") }, gaming: { ico: "🎮", text: t("gaming") }, lounge: { ico: "🔥", text: t("sitting by the fire") },
   sun: { ico: "😎", text: t("relaxing") }, chat: { ico: "🌿", text: t("taking a stroll") },
+  ski: { ico: "🎿", text: t("training on the ski machine") }, row: { ico: "🚣", text: t("rowing") }, wallball: { ico: "🏐", text: t("doing wall balls") }, burpee: { ico: "🤸", text: t("doing burpee jumps") },
+  sledpush: { ico: "🛷", text: t("pushing the sled") }, sledpull: { ico: "🪢", text: t("pulling the sled") }, carry: { ico: "🏋️", text: t("carrying kettlebells") }, lunge: { ico: "🦵", text: t("doing sandbag lunges") },
+  yoga: { ico: "🧘", text: t("doing yoga") },
 };
 
 const FACE_R = Math.PI / 2, FACE_L = -Math.PI / 2, FACE_BACK = Math.PI, FACE_FRONT = 0;
 function seatList() {
   const s = [];
-  const add = (kind, x, z, rot, o = {}) => s.push({ area: "garden", floor: 0, key: `br-${kind}-${s.length}`, kind, x, z, rot, lane: o.lane ?? GARDEN.front, via: o.via || [], pose: o.pose || "stand", act: o.act || kind, y: o.y || 0, side: o.side || 0 });
+  const add = (kind, x, z, rot, o = {}) => s.push({ area: o.area || "garden", floor: 0, key: `br-${kind}-${s.length}`, kind, x, z, rot, lane: o.lane ?? GARDEN.front, via: o.via || [], pose: o.pose || "stand", act: o.act || kind, y: o.y || 0, side: o.side || 0 });
   add("pingpong", 18.3, -0.2, FACE_R, { side: 0 }); add("pingpong", 22.3, -0.2, FACE_L, { side: 1 });
   add("pool", 25.35, -0.2, FACE_R, { side: 0 }); add("pool", 27.9, 1.15, FACE_BACK, { side: 1 });
   for (const x of [18.4, 19.8, 21.2]) add("gaming", x, -4.9, FACE_BACK, { lane: GARDEN.back, pose: "sit", y: -0.14 });
@@ -28,7 +32,9 @@ function seatList() {
   add("lounge", 35.8, 0.7, FACE_L, { pose: "sit", y: 0.02 });
   for (const x of [19.2, 21.6, 24.0]) add("sun", x, 7.55, FACE_FRONT, { pose: "lie", y: 0.42 });
   add("sun", 29.0, 6.7, FACE_R, { pose: "lie", y: 0.62 });
-  for (const [x, r] of [[26.2, 0.6], [27.0, -1.2], [31.6, 0.5], [32.4, -1.4]]) add("chat", x, 4.9, r, { act: "chat" });
+  for (const [x, r] of [[28.4, 0.6], [29.2, -1.2], [31.6, 0.5], [32.4, -1.4]]) add("chat", x, 4.9, r, { act: "chat" });
+  for (const q of gymSeats()) add(q.kind, q.x, q.z, q.rot, { ...q, area: "gym", lane: GARDEN.south });
+  for (const q of yogaSeats()) add("yoga", q.x, q.z, q.rot, { ...q, area: "yoga", lane: GARDEN.south });
   return s;
 }
 
@@ -42,6 +48,8 @@ export function buildGarden(parent, S, colliders) {
   // wooden paths (main, back, cross)
   floorSurface(g, S, x0, x1 - 0.4, 3.05, 4.55, T.deck, "#FFFFFF", 2, 0.012);
   floorSurface(g, S, 16.4, x1 - 0.4, -3.6, -2.2, T.deck, "#FFFFFF", 2, 0.012);
+  floorSurface(g, S, 16.4, x1 - 0.8, 9.75, 11.05, T.deck, "#FFFFFF", 2, 0.012);
+  floorSurface(g, S, GARDEN.link - 0.65, GARDEN.link + 0.65, 4.55, 9.75, T.deck, "#FFFFFF", 2, 0.011);
   for (const x of GARDEN.cross) floorSurface(g, S, x - 0.6, x + 0.6, -2.2, 3.05, T.deck, "#FFFFFF", 2, 0.011);
 
   // --- table tennis
@@ -155,7 +163,10 @@ export function buildGarden(parent, S, colliders) {
   // --- greenery, fence and light
   const hedge = S.get("#4C9F5E", { rough: 0.95 });
   rbox(g, w - 0.8, 0.7, 0.5, hedge, cx, 0, z0 + 0.35, { r: 0.16 }); rbox(g, 0.5, 0.7, d - 0.6, hedge, x1 - 0.4, 0, cz, { r: 0.16 });
-  rbox(g, w - 0.8, 0.32, 0.4, hedge, cx, 0, z1 - 0.3, { r: 0.12 });
+  rbox(g, w - 0.8, 0.32, 0.4, hedge, cx, 0, z1 - 0.3, { r: 0.12 }); rbox(g, 0.4, 0.32, z1 - 9.4, hedge, x0 + 0.35, 0, (z1 + 9.1) / 2, { r: 0.12 });
+  for (const [a, b] of [[x0 + 0.4, GARDEN.link - 0.9], [GARDEN.link + 0.9, x1 - 0.5]]) { rbox(g, b - a, 0.32, 0.4, hedge, (a + b) / 2, 0, 9.1, { r: 0.12 }); colliders.push([a, b, 8.85, 9.35]); }
+  // --- sports and relaxing, at the front of the garden
+  const gym = buildGym(g, S, colliders), yoga = buildYoga(g, S, colliders);
   tree(g, S, 36.0, -7.6, 0.75, 2); tree(g, S, 30.4, -7.8, 0.6, 5); tree(g, S, 16.6, 8.0, 0.55, 1);
   plant(g, S, 16.4, 2.2, 1.1, 1, "terra"); plant(g, S, 16.4, 5.4, 1.1, 4, "terra"); plant(g, S, 24.0, 1.6, 0.9, 3, "terra"); plant(g, S, 30.2, 2.2, 0.9, 6, "terra");
   const bulbM = S.own(new THREE.MeshStandardMaterial({ color: "#FDE68A", emissive: "#FDE68A", emissiveIntensity: 1.6 }));
@@ -166,7 +177,7 @@ export function buildGarden(parent, S, colliders) {
   rbox(g, 0.18, 0.5, 2.6, S.get(C.accent), 16.0, 2.35, 3.8, { r: 0.06 });
   signPlane(g, S, signTex(t("Garden"), null, C.accent, { w: 460, h: 110 }), 2.0, 0.44, 16.1, 2.6, 3.8, Math.PI / 2);
 
-  for (const o of [ball, ...balls, ...steam, ...flames, duck, tv]) o.userData.dyn = true;
+  for (const o of [ball, ...balls, ...steam, ...flames, duck, tv, ...gym.moving]) o.userData.dyn = true;
   bakeStatic(g);
 
   const seats = seatList();
@@ -200,9 +211,10 @@ export function buildGarden(parent, S, colliders) {
     steam.forEach((s, i) => { const k = (t * 0.5 + i / 3) % 1; s.position.y = 1.8 + k * 0.6; s.scale.setScalar(0.6 + k * 1.2); s.material.opacity = 0.3; });
     flames.forEach((f, i) => { const k = 0.8 + Math.sin(t * (7 + i * 1.3) + i) * 0.25; f.scale.set(1, k, 1); f.position.y = 0.33 + 0.275 * k; });
     fireGlow.material.opacity = 0.42 + Math.sin(t * 8) * 0.07;
+    gym.update(t, dt, has);
     duck.position.set(34.4 + Math.cos(t * 0.25) * 1.0, 0.03 + Math.sin(t * 2) * 0.01, 7.0 + Math.sin(t * 0.25) * 0.65); duck.rotation.y = -t * 0.25;
   }
-  return { seats, update, label: new THREE.Vector3(26.5, 3.4, -8.2), center: new THREE.Vector3(26.5, 0.5, 0.2), bulbM };
+  return { seats, update, label: new THREE.Vector3(26.5, 3.4, -8.2), center: new THREE.Vector3(26.5, 0.5, 5.2), gym, yoga, bulbM };
 }
 
 function drawGame(tex, t, on) {

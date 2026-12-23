@@ -2,17 +2,19 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
 import { C, damp, easeInOut, canvasTex, hash, sphereGeo } from "./js/kit.js";
-import { buildOffice, drawBoard, warScreenTex, drawWarScreen, W, D, FH, WALL_H, CORR_Z, FLOOR_NAMES, LIFT } from "./js/building.js";
+import { buildOffice, drawBoard, warScreenTex, drawWarScreen, floorName, W, D, FH, WALL_H, CORR_Z, LIFT } from "./js/building.js";
 import { GARDEN, BREAKS } from "./js/garden.js";
 import { STAIR, Travel, seatOf } from "./js/connect.js";
 import { createScoreboard } from "./js/scoreboard.js";
 import { LOCALE, TZ, UI, esc, t as tt, tn, translatePage } from "./js/i18n.js";
-import { createOverview } from "./js/overview.js";
+import { createOverview, nameField, spaceField, projectChange } from "./js/overview.js";
 import { mask, WORDS } from "./js/mask.js";
 import { listData, listHtml } from "./js/list.js";
-import { createTour, tourShots } from "./js/tour.js";
+import { createTour, tourShots, fullShot, shotDist } from "./js/tour.js";
 import { createSky } from "./js/sky.js";
 import { createCharacter } from "./js/characters.js";
+import { sportMove } from "./js/gym.js";
+import { tickEq } from "./js/studio.js";
 
 const $ = (id) => document.getElementById(id);
 translatePage();
@@ -26,7 +28,7 @@ const GAP = 4.6, STAG = 6.2;          // pulled-apart view: extra height and off
 // ------------------------------------------------------------------ app state
 const app = {
   mode: "live", live: null, serverSkew: 0, layoutKey: "", office: null,
-  agents: new Map(), slots: [], list: [], selected: null, selectedRoom: null, travel: new Travel(),
+  agents: new Map(), slots: { office: [], studio: [] }, list: [], selected: null, selectedRoom: null, travel: new Travel(),
   replay: { sessions: [], data: null, kind: null, multi: false, tracks: [], offs: [], gidx: -1, rooms: [], token: 0, playing: true, speed: 4, t: 0, total: 0 },
   tab: "agents", masked: false, pills: true,
   view: { floor: "all", roof: false, cam: "overview", prevFloor: "all" },
@@ -136,8 +138,10 @@ window.addEventListener("resize", resize);
 
 // ------------------------------------------------------------------ build the layout
 function renderLayout(rooms, bots, minDesks = 1, dimBots = false) {
-  rooms = app.mode === "live" ? assignSlots(rooms.slice(0, 8)) : rooms.slice(0, 8);
-  const key = app.mode + minDesks + dimBots + JSON.stringify([rooms.map((r) => r && [r.id, r.name, r.branch, !!r._dim]), bots.map((b) => b.id + b.role)]);
+  const pick = (studio) => { const list = rooms.filter((r) => !!r.studio === studio); return app.mode === "live" ? assignSlots(list, studio) : list.concat(Array(Math.max(0, minSize(list.length, studio) - list.length)).fill(null)); };
+  const offices = pick(false), studios = pick(true);
+  rooms = [...offices, ...studios];
+  const key = app.mode + minDesks + dimBots + JSON.stringify([offices.length, rooms.map((r) => r && [r.id, r.name, r.branch, !!r._dim]), bots.map((b) => b.id + b.role)]);
   if (key === app.layoutKey && app.office) { refreshRoomData(rooms); return false; }
   app.layoutKey = key;
   const prev = app.office;
@@ -148,10 +152,13 @@ function renderLayout(rooms, bots, minDesks = 1, dimBots = false) {
     leadersEl.innerHTML = "";
   }
   app.agentsMode = app.mode;
-  const off = buildOffice({ rooms, bots, minDesks, dimBots, warTex });
+  const off = buildOffice({ rooms: offices, studios, bots, minDesks, dimBots, warTex });
   if (prev) {
     // keep the animation state so a rebuild does not "jump"
-    off.floors.forEach((f, i) => { f.cur = { ...prev.floors[i].cur }; });
+    // (a new floor comes floating down from above, a floor that is gone disappears)
+    const now = floorTargets(off), at = off.floors.map((f) => prev.floors.find((p) => p.key === f.key));
+    off.floors.forEach((f, i) => { f.cur = at[i] ? { ...at[i].cur } : { ...now[i], y: now[i].y + 9, vis: 0 }; });
+    moveHouse(prev, off);
     off.roof.cur = { ...prev.roof.cur };
     scene.remove(prev.root); prev.dispose();
   } else {
@@ -161,20 +168,45 @@ function renderLayout(rooms, bots, minDesks = 1, dimBots = false) {
   for (const f of off.floors) f.ceiling = makeCeiling(f);
   scene.add(off.root);
   app.office = off;
+  fitWorld(off);
   // live: everyone keeps their spot and route, even when the building changed
   for (const ag of app.agents.values()) (app.travel.moving(ag) ? off.connect.riders : off.floors[ag.floor].agents).add(ag.ch.root);
   buildRoomLabels();
-  applyFloorTargets(true);
+  buildFloorBar();
+  if (prev && prev.floors.length !== off.floors.length) { if (!app.tour && app.view.floor === "all") frameView(); }
   return true;
 }
 
+// Whoever or whatever was on a floor that now has another number (or is gone) moves along.
+function moveHouse(prev, off) {
+  const last = off.floors.length - 1;
+  const map = (i) => { const n = off.floors.findIndex((f) => f.key === prev.floors[i]?.key); return n >= 0 ? n : prev.floors[i] === prev.top ? last : Math.min(i, last); };
+  const same = prev.floors.length === off.floors.length && prev.floors.every((f, i) => f.key === off.floors[i].key);
+  const V = app.view;
+  if (V.floor !== "all") V.floor = map(V.floor);
+  if (typeof V.prevFloor === "number") V.prevFloor = map(V.prevFloor);
+  walk.floor = map(walk.floor);
+  if (same) return;
+  app.travel = Object.assign(new Travel(), { u: map(Math.round(app.travel.u)) });
+  for (const ag of app.agents.values()) {
+    const seat = ag.brk && !ag.path.length && off.seats.find((s) => s.key === ag.brk.seat.key);
+    if (ag.trip) { ag.floor = map(ag.trip.to); ag.pos = { x: LIFT_LAND[0], z: LIFT_LAND[1] }; ag.trip = null; ag.reroute = false; } else ag.floor = seat ? seat.floor : map(ag.floor);
+    // on the way: have a new route made from here
+    if (ag.path.length) { ag.path = []; ag.spot = { ...ag.spot, key: "", lane: undefined, via: undefined }; } else ag.spot.floor = ag.floor;
+  }
+}
+
+// The smallest number of rooms that fits: at least 4 offices, or 2 studios next to the roof terrace.
+const minSize = (n, studio) => studio ? (n ? n % 4 === 1 ? n + 1 : n : 0) : n <= 4 ? 4 : n % 4 === 1 ? n + 1 : n;
 // Every project keeps its own room as long as it takes part, so the office does not jump around.
-function assignSlots(rooms) {
-  const size = rooms.length > 4 ? Math.max(6, rooms.length) : 4;   // 6 or 7 leaves room for the roof terrace
-  const byId = new Map(rooms.map((r) => [r.id, r]));
-  const out = Array.from({ length: size }, (_, i) => byId.has(app.slots[i]) ? app.slots[i] : null);
+// Someone only moves up when a whole floor can go.
+function assignSlots(rooms, studio) {
+  const kind = studio ? "studio" : "office", old = app.slots[kind], byId = new Map(rooms.map((r) => [r.id, r]));
+  const least = minSize(rooms.length, studio), used = minSize(old.reduce((m, id, i) => byId.has(id) ? i + 1 : m, 0), studio);
+  const size = rooms.length && Math.ceil(used / 4) === Math.ceil(least / 4) ? Math.max(used, least) : least;
+  const out = Array.from({ length: size }, (_, i) => byId.has(old[i]) ? old[i] : null);
   for (const r of rooms) if (!out.includes(r.id)) out[out.indexOf(null)] = r.id;
-  app.slots = out;
+  app.slots[kind] = out;
   return out.map((id) => byId.get(id) || null);
 }
 function refreshRoomData(rooms) {
@@ -211,14 +243,15 @@ function pickBreak(id, prev) {
   const free = app.office.seats.filter((s) => !taken.has(s.key));
   if (!free.length) return null;
   const h = sky.hour();
-  const weight = { lunch: h >= 11.5 && h < 14 ? 7 : h >= 17.5 && h < 19.5 ? 4 : 0.7, coffee: h < 11.5 ? 3 : 1.5, pingpong: 1.6, pool: 1.6, gaming: h >= 16 ? 2.4 : 1.4, lounge: h >= 17 ? 2.2 : 1, sun: h >= 8 && h < 19 ? 1.3 : 0.2, chat: 0.25 };
+  const weight = { lunch: h >= 11.5 && h < 14 ? 7 : h >= 17.5 && h < 19.5 ? 4 : 0.7, coffee: h < 11.5 ? 3 : 1.5, pingpong: 1.6, pool: 1.6, gaming: h >= 16 ? 2.4 : 1.4, lounge: h >= 17 ? 2.2 : 1, sun: h >= 8 && h < 19 ? 1.3 : 0.2, chat: 0.25, yoga: h < 10 || h >= 20 ? 2.4 : 1.4 };
+  const sport = h >= 6.5 && h < 9.5 || h >= 16 && h < 21 ? 2.4 : 1.6;
   // spread out: a spot is less attractive where many agents already sit
   const crowd = {}, size = {};
   for (const q of app.office.seats) { size[q.area] = (size[q.area] || 0) + 1; if (taken.has(q.key)) crowd[q.area] = (crowd[q.area] || 0) + 1; }
   let best = null, score = -1;
   for (const s of free) {
     const mates = app.office.seats.filter((q) => q.kind === s.kind && taken.has(q.key)).length;
-    let w = weight[s.kind];
+    let w = weight[s.kind] ?? sport;
     if (s.kind === "pingpong" || s.kind === "pool") w *= mates === 1 ? 6 : 1;
     w *= 6 / (4 + size[s.area]) / (1 + 0.8 * (crowd[s.area] || 0));
     if (s.kind === prev) w *= 0.1;
@@ -251,14 +284,14 @@ function spotFor(a, deskIdx, sameKindIdx, ag) {
   const act = a.activity;
   if (act === "reading") {
     const s = R.read[sameKindIdx % R.read.length];
-    return { key: `r${R.i}-read-${sameKindIdx % R.read.length}`, ...s, pose: "stand", floor: R.floor, room: R };
+    return { key: `r${a.project}-read-${sameKindIdx % R.read.length}`, ...s, pose: "stand", floor: R.floor, room: R };
   }
   if (act === "testing") {
     const s = R.test[sameKindIdx % R.test.length];
-    return { key: `r${R.i}-test-${sameKindIdx % R.test.length}`, ...s, pose: "stand", floor: R.floor, room: R };
+    return { key: `r${a.project}-test-${sameKindIdx % R.test.length}`, ...s, pose: "stand", floor: R.floor, room: R };
   }
   const dk = R.desks[deskIdx % R.desks.length];
-  return { key: `r${R.i}-desk-${deskIdx % R.desks.length}`, ...dk.seat, pose: "sit", floor: R.floor, room: R, monitor: [dk.monitor] };
+  return { key: `r${a.project}-desk-${deskIdx % R.desks.length}`, ...dk.seat, pose: "sit", floor: R.floor, room: R, monitor: [dk.monitor] };
 }
 
 // Where is someone now? Derived from floor and position only, so it also works halfway along a route.
@@ -267,15 +300,27 @@ function areaOf(p) {
   const R = p.z < CORR_Z ? app.office.rooms.find((r) => r.floor === p.floor && p.x >= r.x0 && p.x < r.x1) : null;
   return R ? { kind: "room", R } : { kind: "corridor" };
 }
+// The garden has three long paths: front, back and south (gym and yoga). First to your own path, then over the cross paths.
+function toLane(p) {
+  const lane = p.lane ?? (p.z > 9 ? GARDEN.south : Math.abs(p.z - GARDEN.front) < Math.abs(p.z - GARDEN.back) ? GARDEN.front : GARDEN.back);
+  const pts = (p.via || []).slice().reverse();
+  pts.push([pts.length ? pts[pts.length - 1][0] : p.x, lane]);
+  return pts;
+}
+function laneTo(xa, a, xb, b) {
+  if (a === b) return [];
+  const { front, back, south, link, cross } = GARDEN, out = [];
+  if (a === south) { out.push([link, south], [link, front]); return out.concat(laneTo(link, front, xb, b)); }
+  if (b === south) return laneTo(xa, a, link, front).concat([[link, front], [link, south]]);
+  const c = cross.reduce((m, x) => Math.abs(x - xa) + Math.abs(x - xb) < Math.abs(m - xa) + Math.abs(m - xb) ? x : m);
+  return [[c, a], [c, a === back ? front : back]];
+}
 const HUB0 = [14.1, 3.8], AISLE0 = 2.95, HUBZ = 3.5;
 // from a spot to the hub of that area (and back via 'reverse')
 function toHub(p, area) {
   if (area.kind === "garden") {
-    const lane = p.lane ?? (Math.abs(p.z - GARDEN.front) < Math.abs(p.z - GARDEN.back) ? GARDEN.front : GARDEN.back);
-    const pts = (p.via || []).slice().reverse();
-    pts.push([pts.length ? pts[pts.length - 1][0] : p.x, lane]);
-    if (lane !== GARDEN.front) { const c = GARDEN.cross[0]; pts.push([c, lane], [c, GARDEN.front]); }
-    pts.push([GARDEN.gate.x, GARDEN.gate.z]);
+    const pts = toLane(p), [x, lane] = pts[pts.length - 1];
+    pts.push(...laneTo(x, lane, GARDEN.gate.x, GARDEN.front), [GARDEN.gate.x, GARDEN.gate.z]);
     return pts;
   }
   if (area.kind === "ground" && p.x < 0.4) { const pts = (p.via || []).slice().reverse(); pts.push([pts.length ? pts[pts.length - 1][0] : p.x, AISLE0], [13.2, AISLE0]); return pts; }
@@ -296,11 +341,8 @@ function route(from, to, id = "") {
   } else if (A.kind === "ground" && B.kind === "ground") {
     pts = [...toHub(from, A).slice(0, -1), ...toHub(to, B).slice(0, -1).reverse()];
   } else if (A.kind === "garden" && B.kind === "garden") {
-    const a = toHub(from, A), la = a.find((q) => q[1] === GARDEN.front || q[1] === GARDEN.back), ia = a.indexOf(la);
-    const b = toHub(to, B), lb = b.find((q) => q[1] === GARDEN.front || q[1] === GARDEN.back), ib = b.indexOf(lb);
-    pts = a.slice(0, ia + 1);
-    if (la[1] !== lb[1]) { const c = GARDEN.cross.reduce((m, x) => Math.abs(x - la[0]) + Math.abs(x - lb[0]) < Math.abs(m - la[0]) + Math.abs(m - lb[0]) ? x : m); pts.push([c, la[1]], [c, lb[1]]); }
-    pts.push(...b.slice(0, ib + 1).reverse());
+    const a = toLane(from), b = toLane(to), [xa, la] = a[a.length - 1], [xb, lb] = b[b.length - 1];
+    pts = [...a, ...laneTo(xa, la, xb, lb), ...b.reverse()];
   } else {
     pts = toHub(from, A);
     const inn = toHub(to, B).reverse();
@@ -367,7 +409,7 @@ function syncAgents(list) {
       O.floors[spot.floor].agents.add(ch.root);
       makePill(ag);
       app.agents.set(a.id, ag);
-    } else if (ag.spot.key !== spot.key) {
+    } else if (["key", "x", "z", "floor"].some((k) => ag.spot[k] !== spot[k])) {
       const here = ag.path.length ? {} : { lane: ag.spot.lane, via: ag.spot.via };
       if (app.travel.moving(ag)) ag.reroute = true;   // step out first, only then a new route
       else { ag.trip = null; ag.path = route({ ...ag.pos, floor: ag.floor, ...here }, spot, a.id); }
@@ -385,8 +427,8 @@ function poseOf(ag) {
   const a = ag.data;
   if (ag.trip?.kind === "lift" && (ag.trip.phase === "wait" || ag.trip.phase === "ride")) return { mode: "stand", act: "idle" };
   if (ag.path.length) return { mode: "walk", act: a.activity, speed: speedMul() * (hurry(ag) ? 1.7 : 1) };
-  if (ag.brk) return { mode: ag.spot.pose, act: ag.spot.act, side: ag.spot.side, clock: app.clock };
-  const act = a.activity === "coding" || a.activity === "running" ? "typing" : a.activity === "reading" ? "reading" : a.activity === "testing" ? "testing" : a.activity === "waiting" ? "waiting" : a.activity === "thinking" ? "thinking" : "idle";
+  if (ag.brk) return { mode: ag.spot.pose, act: sportMove(ag.spot.act, app.clock)?.do || ag.spot.act, side: ag.spot.side, clock: app.clock };
+  const act = a.activity === "reading" && ag.spot.room?.studio ? "mixing" : a.activity === "coding" || a.activity === "running" ? "typing" : a.activity === "reading" ? "reading" : a.activity === "testing" ? "testing" : a.activity === "waiting" ? "waiting" : a.activity === "thinking" ? "thinking" : "idle";
   return { mode: ag.spot.pose, act };
 }
 // work first: whoever gets a task runs to their desk
@@ -401,7 +443,7 @@ function refreshVisuals() {
   const boardState = new Map();
   for (const ag of app.agents.values()) {
     const a = ag.data;
-    if (ag.spot.monitor && !ag.path.length && a.status !== "idle") for (const m of ag.spot.monitor) on.set(m, a.kind === "bot" ? "bot" : a.activity);
+    if (ag.spot.monitor && !ag.path.length && a.status !== "idle") for (const m of ag.spot.monitor) on.set(m, a.kind === "bot" ? "bot" : ag.spot.room?.studio && ["coding", "running", "reading", "testing"].includes(a.activity) ? "daw" : a.activity);
     if (a.kind !== "bot" && a.project) {
       const R = roomGeom(a.project);
       if (R) {
@@ -418,8 +460,7 @@ function refreshVisuals() {
     const lit = on.has(m);
     if (lit && !m.onMat) {
       m.onMat = new THREE.MeshBasicMaterial({ map: screenTex("coding"), toneMapped: false, transparent: false });
-      const scope = O.floors.find((f) => { let found = false; f.content.traverse((o) => { if (o === m.screen) found = true; }); return found; })?.scope;
-      if (scope) scope.own(m.onMat);
+      m.scope?.own(m.onMat);
     }
     if (lit) m.onMat.map = screenTex(on.get(m));
     m.screen.material = lit ? m.onMat : m.offMat;
@@ -438,7 +479,7 @@ function refreshVisuals() {
 // Living screens: the picture matches the kind of activity, not the real content (which is never shown).
 const SCREENS = {};
 function screenTex(act) {
-  const k = ["coding", "running", "thinking", "waiting", "bot"].includes(act) ? act : "coding";
+  const k = ["coding", "running", "thinking", "waiting", "bot", "daw"].includes(act) ? act : "coding";
   if (!SCREENS[k]) { SCREENS[k] = canvasTex(256, 160, () => {}); drawScreen(k, SCREENS[k], 0); }
   return SCREENS[k];
 }
@@ -454,6 +495,14 @@ function drawScreen(k, tex, t) {
     ctx.fillStyle = "#0B0F19"; ctx.fillRect(0, 0, w, h); const base = Math.floor(t * 2.5);
     for (let r = 0; r < 9; r++) { const i = base + r; ctx.fillStyle = i % 5 === 0 ? "#34D399" : "#94A3B8"; ctx.fillRect(14, 12 + r * 13, 30 + (i * 47) % 170, 5); }
     ctx.fillStyle = "#1E293B"; ctx.fillRect(14, 138, 228, 9); ctx.fillStyle = "#34D399"; const p = (t * 0.35) % 1; ctx.fillRect(14 + p * 170, 138, 58, 9);
+  } else if (k === "daw") {
+    // music program: tracks with waveforms and a playhead
+    const cols = ["#F472B6", "#38BDF8", "#FACC15", "#A78BFA", "#34D399"], head = 40 + (t * 26) % 206;
+    for (let r = 0; r < 5; r++) {
+      ctx.fillStyle = "#1E293B"; ctx.fillRect(6, 10 + r * 29, 28, 24); ctx.fillStyle = cols[r]; ctx.fillRect(10, 14 + r * 29, 6, 16);
+      for (let q = 0; q < 3; q++) { const x = 40 + q * 70 + (r * 23) % 40, len = 44 + (r * 17 + q * 11) % 22; if (x > w - 20) continue; ctx.globalAlpha = 0.28; ctx.fillRect(x, 10 + r * 29, Math.min(len, w - 8 - x), 24); ctx.globalAlpha = 1; for (let p = 0; p < len && x + p < w - 8; p += 4) { const v = 3 + 17 * Math.abs(Math.sin(p * 0.9 + r * 2 + q) * Math.sin(p * 0.23 + r)); ctx.fillRect(x + p, 22 + r * 29 - v / 2, 2.4, v); } }
+    }
+    ctx.fillStyle = "#F8FAFC"; ctx.fillRect(head, 6, 2.5, h - 12);
   } else if (k === "bot") {
     ctx.strokeStyle = "#2DD4BF"; ctx.lineWidth = 5; ctx.beginPath(); for (let x = 0; x <= w; x += 8) ctx.lineTo(x, 80 - Math.sin(x / 18 + t * 3) * 24 - Math.sin(x / 7 + t * 5) * 8); ctx.stroke();
   } else {
@@ -465,7 +514,7 @@ function drawScreen(k, tex, t) {
 }
 
 function updateWarScreen() {
-  if (!app.office || app.office.projectFloors === 2) return;
+  if (!app.office?.war) return;
   let d;
   if (app.mode === "live" && app.live) {
     const c = app.live.counts;
@@ -546,6 +595,8 @@ setInterval(() => { for (const ag of app.agents.values()) if (ag.data.status ===
 setInterval(() => { if (app.mode === "live" && app.office && [...app.agents.values()].some((ag) => ag.brk && !ag.path.length && performance.now() > ag.brk.until)) syncAgents(app.list); }, 4000);
 
 // room and floor labels
+const OUTSIDE = ["garden", "gym", "yoga"];
+const kindName = (f) => f.studio ? tt("Music studios") : tt("Project rooms");
 let roomLabels = [];
 function buildRoomLabels() {
   for (const l of roomLabels) l.el.remove();
@@ -558,29 +609,32 @@ function buildRoomLabels() {
     if (onClick) { el.classList.add("click"); el.addEventListener("click", (e) => { e.stopPropagation(); onClick(); }); el.addEventListener("pointerdown", (e) => e.stopPropagation()); }
     labelsEl.prepend(el);
     // in the full overview only what counts: projects, floors and the garden
-    const L = { el, floor, pos, w: 0, h: 0, R, indoor: cls === "zone" && key !== "garden", minor: R ? !R.room : cls === "zone" && !["garden", "bots", "coffee", "terrace"].includes(key) };
+    const L = { el, floor, pos, w: 0, h: 0, R, indoor: cls === "zone" && !OUTSIDE.includes(key), minor: R ? !R.room : cls === "zone" && ![...OUTSIDE, "coffee", "terrace"].includes(key) && !(key === "bots" && app.live?.bots?.length) };
     roomLabels.push(L);
     if (R) paintRoomLabel(L);
   };
   for (const R of O.rooms) {
     const r = R.room;
-    add(R.floor, R.label, r ? trunc(r.name, 22) : tt("Free room"), "", r && !r._dim ? R.accent : "#64748B", r ? () => openRoom(r.id, true) : null, r && !r._dim ? "" : "dim", R);
+    add(R.floor, R.label, r ? trunc(r.name, 22) : R.studio ? tt("Free studio") : tt("Free room"), "", r && !r._dim ? R.accent : "#64748B", r ? () => openRoom(r.id, true) : null, r && !r._dim ? "" : "dim", R);
   }
   for (const z of O.ground.zones) add(0, z.label, z.name, z.key === "bots" ? (app.mode === "replay" ? tt("not in this recording") : O.ground.slots.length + (O.ground.dirSlot ? 1 : 0) ? tt("{n} reported", { n: O.ground.slots.length + (O.ground.dirSlot ? 1 : 0) }) : tt("empty: bots are optional")) : z.key === "reception" ? UI.company : tt("decoration, no data"), z.key === "bots" ? "#14B8A6" : z.key === "coffee" ? "#9A6640" : C.accent, null, "zone");
   add(0, O.garden.label, tt("Garden"), tt("decoration, no data"), STATUS.pause, () => flyGarden(), "zone", null, "garden");
-  if (O.war) { add(2, O.war.label, "War Room", tt("direction · overview"), C.accent, null, "zone"); }
-  if (O.terraceLabel) add(2, O.terraceLabel, tt("Roof terrace"), tt("decoration, no data"), STATUS.pause, null, "zone", null, "terrace");
-  O.floors.forEach((f) => add(f.index, new THREE.Vector3(-W / 2 - 0.6, 0.2, D / 2 + 0.6), f.name, f.kind === "ground" ? tt("Reception · Canteen · Bot team") : f.kind === "projects" ? tt("Project rooms") : f.kind === "mixed" ? tt("Project rooms & roof terrace") : tt("War Room & roof terrace"), "#F8FAFC", () => setFloor(f.index), "floor"));
+  for (const [key, z, name] of [["gym", O.garden.gym, tt("Gym")], ["yoga", O.garden.yoga, tt("Yoga space")]]) add(0, z.label, name, tt("decoration, no data"), STATUS.pause, () => { if (app.view.cam !== "walk") flyTo(z.center.clone(), 21); }, "zone", null, key);
+  if (O.war) { add(O.top.index, O.war.label, "War Room", tt("direction · overview"), C.accent, null, "zone"); }
+  if (O.terraceLabel) add(O.top.index, O.terraceLabel, tt("Roof terrace"), tt("decoration, no data"), STATUS.pause, null, "zone", null, "terrace");
+  O.floors.forEach((f) => add(f.index, new THREE.Vector3(-W / 2 - 0.6, 0.2, D / 2 + 0.6), f.name, f.kind === "ground" ? tt("Reception · Canteen · Bot team") : f.kind === "projects" ? kindName(f) : f.kind === "mixed" ? tt("{rooms} & roof terrace", { rooms: kindName(f) }) : tt("War Room & roof terrace"), "#F8FAFC", () => setFloor(f.index), "floor"));
 }
 
+// the number always stays visible; the words go away on a tall building
+const count = (n, text) => text.split("{n}").map((s) => s ? `<span>${esc(s)}</span>` : "").join(String(n));
 function paintRoomLabel(L) {
   const r = L.R.room;
   if (!r) return;
   const live = app.mode === "live" && !r._dim;
   const git = [r.branch ? `⎇ ${trunc(r.branch, 20)}` : null, r.dirty ? tt("{n} changed", { n: r.dirty }) : null].filter(Boolean).join(" · ");
   const n = live ? r.active || 0 : 0, wt = live ? r.waiting || 0 : 0;
-  const state = [n ? `<em class="on">${esc(tt("{n} at work", { n }))}</em>` : null, wt ? `<em class="wait">${esc(tn(wt, "{n} waiting for you", "{n} waiting for you"))}</em>` : null].filter(Boolean).join("");
-  const sub = r._dim ? tt("not in this recording") : git || (live && r.cloud_only ? tt("in the cloud") : "") || (live && !n && !wt && r.last_activity ? tt("quiet · {time}", { time: ago(r.last_activity) }) : "");
+  const state = [n ? `<em class="on">${count(n, tt("{n} at work"))}</em>` : null, wt ? `<em class="wait">${count(wt, tn(wt, "{n} waiting for you", "{n} waiting for you", { n: "{n}" }))}</em>` : null].filter(Boolean).join("");
+  const sub = r._dim ? tt("not in this recording") : r.studio ? [tt("Music studio"), git].filter(Boolean).join(" · ") : git || (live && r.cloud_only ? tt("in the cloud") : "") || (live && !n && !wt && r.last_activity ? tt("quiet · {time}", { time: ago(r.last_activity) }) : "");
   const html = `<i style="background:${r._dim ? "#64748B" : L.R.accent}"></i><div><b>${esc(trunc(r.name, 22))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>${state}${live && r.overflow ? `<em class="on">+${r.overflow}</em>` : ""}`;
   if (L.html === html) return;
   L.html = html; L.el.innerHTML = html; L.w = 0;
@@ -605,7 +659,7 @@ function layoutLabels(snap = false) {
   for (const L of roomLabels) {
     const f = O.floors[L.floor];
     const isFloorLbl = L.el.classList.contains("floor");
-    const show = f.cur.vis > 0.6 && !walk && !(isFloorLbl && app.view.floor !== "all") && !(isFloorLbl && app.view.roof) && !(app.view.floor === "all" && L.minor) && !(L.indoor && (app.view.roof || app.view.floor !== "all" && app.view.floor !== L.floor));
+    const show = f.cur.vis > 0.6 && !walk && (app.view.floor === "all" || app.view.floor === L.floor) && !(isFloorLbl && app.view.floor !== "all") && !(isFloorLbl && app.view.roof) && !(app.view.floor === "all" && L.minor) && !(L.indoor && app.view.roof);
     const p = show ? project(f.group.localToWorld(_tmp.copy(L.pos))) : null;
     if (!p || !p.ok) { L.el.style.display = "none"; continue; }
     L.el.style.display = "";
@@ -626,6 +680,7 @@ function layoutLabels(snap = false) {
     const f = O.floors[ag.floor];
     const root = ag.ch.root;
     let show = root.visible && (root.parent === O.connect.riders ? O.connect.riders.visible : f.cur.vis > 0.6);
+    if (!walk && app.view.floor !== "all" && ag.floor !== app.view.floor && ag.id !== app.selected) show = false;   // looking at one floor: only who is there
     if (show && walk && ag.brk) { root.getWorldPosition(_tmp); show = _tmp.distanceTo(camPos) < 18; }
     if (show && !ag.brk && ag.data.kind === "bot" && ag.data.status === "idle") {
       root.getWorldPosition(_tmp);
@@ -682,21 +737,14 @@ function layoutLabels(snap = false) {
 const _tmp = new THREE.Vector3();
 
 // ------------------------------------------------------------------ floors, roof, cutaway
-function floorTargets() {
+function floorTargets(O = app.office) {
   const V = app.view, walk = V.cam === "walk";
   const exploded = V.floor === "all" && !V.roof && !walk;
-  return [0, 1, 2].map((i) => {
+  return O.floors.map((_, i) => {
     const visible = V.floor === "all" ? true : i <= V.floor;
     const y = exploded ? i * (FH + GAP) : i * FH;
     return { y: visible ? y : y + 3.5, z: exploded ? -i * STAG : 0, vis: visible ? 1 : 0 };
   });
-}
-function applyFloorTargets(snap = false) {
-  const O = app.office; if (!O) return;
-  if (snap) {
-    const T = floorTargets();
-    O.floors.forEach((f, i) => { if (f.cur.vis === undefined) f.cur = { ...T[i] }; });
-  }
 }
 function animateFloors(dt) {
   const O = app.office; if (!O) return;
@@ -718,12 +766,12 @@ function animateFloors(dt) {
   con.scope.setVis(damp(con.scope.vis, near ? 0.22 : 1, 5, dt) > 0.995 && !near ? 1 : damp(con.scope.vis, near ? 0.22 : 1, 5, dt));
   con.cabin.position.set(cab.x, cab.y, cab.z);
   con.cabin.visible = con.riders.visible = app.view.floor === "all" || app.travel.u <= app.view.floor + 0.05;
-  score.place(O.floors[2].cur, app.view.floor === "all" && app.view.cam !== "walk" && camera.position.distanceTo(score.group.position) > 24, dt);
+  score.place(O.top.cur, app.view.floor === "all" && app.view.cam !== "walk" && camera.position.distanceTo(score.group.position) > 24, dt);
   const roofOn = app.view.roof && app.view.floor === "all" && app.view.cam !== "walk";
   const R = O.roof, rc = R.cur;
   rc.vis = damp(rc.vis, roofOn ? 1 : 0, 4.5, dt); if (Math.abs(rc.vis - (roofOn ? 1 : 0)) < 0.002) rc.vis = roofOn ? 1 : 0;
   rc.lift = damp(rc.lift, roofOn ? 0 : 7, 4.0, dt);
-  const top = O.floors[2].cur;
+  const top = O.top.cur;
   R.group.position.set(0, top.y + FH + rc.lift, top.z);
   R.group.visible = rc.vis > 0.01;
   R.scope.setVis(rc.vis); R.scope.dimScope.setVis(rc.vis);
@@ -760,6 +808,16 @@ function setRoof(on) {
   updateFloorUI();
   frameView();
 }
+// One button per floor; the list grows and shrinks with the building and scrolls when it gets too long.
+const floorNote = (f) => f.kind === "ground" ? tt("Reception · Canteen · Bot team") + " · " + tt("Garden") : f.kind === "war" ? tt("War Room & roof terrace") : f.kind === "mixed" ? tt("{rooms} & roof terrace", { rooms: kindName(f) }) : kindName(f);
+function buildFloorBar() {
+  const F = app.office.floors, sig = F.map((f) => f.key).join();
+  if ($("floorBtns").dataset.sig === sig) return;
+  $("floorBtns").dataset.sig = sig;
+  $("floorBtns").innerHTML = F.map((f) => `<button class="fb-btn" data-floor="${f.index}" title="${esc(floorNote(f))}">${esc(f.name)}${f.studio ? " ♫" : ""}</button>`).reverse().join("");
+  document.body.classList.toggle("tall", F.length > 5);
+  updateFloorUI();
+}
 function updateFloorUI() {
   const V = app.view;
   document.querySelectorAll("#floorBar [data-floor]").forEach((b) => b.classList.toggle("active", String(V.floor) === b.dataset.floor));
@@ -778,13 +836,21 @@ function updateFloorUI() {
 // ------------------------------------------------------------------ camera: presets, flying, damped zoom
 const VIEW_AZ = 0.34, VIEW_POLAR = 0.96;
 function framing() {
-  const V = app.view;
+  const V = app.view, n = app.office?.floors.length || 3;
   if (V.floor === "all") {
-    if (V.roof) return { target: new THREE.Vector3(8.5, 8.4, -1), dist: 88 };
-    return { target: new THREE.Vector3(8.5, 10.6, -6), dist: 95 };
+    if (V.roof) return { target: new THREE.Vector3(8.5, 8.4 + (n - 3) * FH / 2, 1), dist: 92 + (n - 3) * 7 };
+    const s = fullShot(floorTargets()), pad = viewPad();
+    return { target: s.p, dist: shotDist(s, Math.max(0.6, (stage.clientWidth - pad) / stage.clientHeight)) };
   }
-  if (V.floor === 0) return { target: new THREE.Vector3(10.5, 0.4, 0.4), dist: 58 };
+  if (V.floor === 0) return { target: new THREE.Vector3(10.5, 0.4, 5), dist: 66 };
   return { target: new THREE.Vector3(0, V.floor * FH + 0.6, 0.4), dist: 42 };
+}
+// The taller the building, the further the camera, the sun and the clouds have to move along.
+function fitWorld(off) {
+  const more = off.floors.length - 3;
+  controls.maxDistance = 140 + more * 28; camera.far = 400 + more * 40; camera.updateProjectionMatrix();
+  Object.assign(sun.shadow.camera, { left: -40 - more * 2, right: 40 + more * 2, top: 38 + more * 8.5, bottom: -38, far: 140 + more * 14 }); sun.shadow.camera.updateProjectionMatrix();
+  sky.fit(more);
 }
 let camTween = null;
 function tweenCamera(pos, target, dur = 1.1, after) {
@@ -816,7 +882,7 @@ function flyTo(worldPos, dist = 11) {
   zoomTarget = dist;
   tweenCamera(sphericalPos(worldPos, dist, az, polar), worldPos, 1.1);
 }
-function flyGarden() { if (app.view.cam === "walk") return; flyTo(app.office.garden.center.clone(), 31); }
+function flyGarden() { if (app.view.cam === "walk") return; flyTo(app.office.garden.center.clone(), 44); }
 let zoomTarget = null;
 renderer.domElement.addEventListener("wheel", (e) => {
   e.preventDefault();
@@ -879,7 +945,8 @@ function walkToFloor(fl) {
 }
 function collide(nx, nz) {
   const cols = app.office.floors[walk.floor].colliders;
-  const garden = walk.floor === 0, out = garden && nx > W / 2;
+  const garden = walk.floor === 0, south = garden && walk.z > D / 2, out = garden && (south || nx > W / 2);
+  if (south) nx = Math.max(GARDEN.x0 + 0.9, nx);   // next to the building the hedge keeps you in the garden
   nx = Math.min(garden ? GARDEN.x1 - 0.8 : W / 2 - 0.25 - RADIUS, Math.max(-W / 2 + 0.25 + RADIUS, nx));
   nz = Math.min((out ? GARDEN.z1 - 0.6 : D / 2 - 0.2) - RADIUS, Math.max((out ? GARDEN.z0 + 0.7 : -D / 2 + 0.25) + RADIUS, nz));
   for (let it = 0; it < 3; it++) {
@@ -1071,7 +1138,7 @@ function tick(now) {
         else { ag.pos = { x: ag.pos.x + dx / dist * step, z: ag.pos.z + dz / dist * step }; step = 0; }
       }
       if (!ag.path.length) arrived = true;
-    } else ag.rotTarget = ag.spot.rot;
+    } else if (sportMove(ag.brk && ag.spot.act, 0)?.rot == null) ag.rotTarget = ag.spot.rot;
     let dr = (ag.rotTarget ?? ag.rot) - ag.rot;
     while (dr > Math.PI) dr -= 2 * Math.PI; while (dr < -Math.PI) dr += 2 * Math.PI;
     ag.rot += dr * Math.min(1, dt * 9);
@@ -1079,6 +1146,10 @@ function tick(now) {
     const r = ag.ch.root;
     ag.y = damp(ag.y, ag.path.length ? 0 : ag.spot.y || 0, 9, dt);
     if (ag.trip?.world) r.position.copy(ag.trip.world); else r.position.set(ag.pos.x, ag.y, ag.pos.z);
+    // athletes move back and forth a little on their spot
+    const mv = ag.brk && !ag.path.length && !ag.trip ? sportMove(ag.spot.act, app.clock) : null;
+    ag.mv = damp(ag.mv || 0, mv ? 1 : 0, 6, dt);
+    if (mv) { r.position.x += (mv.x || 0) * ag.mv; r.position.z += (mv.z || 0) * ag.mv; if (mv.rot != null) ag.rotTarget = mv.rot; }
     r.rotation.y = ag.rot;
     r.scale.setScalar((easeInOut(ag.pop) * 0.999 + 0.001) * ag.scale);
     ag.ch.setSelected(app.selected === ag.id);
@@ -1110,12 +1181,23 @@ function tick(now) {
     controls.update();
   }
   if (Math.abs(camera.fov - fovTarget) > 0.05) { camera.fov = damp(camera.fov, fovTarget, 4, dt); camera.updateProjectionMatrix(); }
-  if (frameNr++ % 3 === 0 || app.manual) renderer.shadowMap.needsUpdate = true;
+  if (!app.manual) keepSmooth(now);
+  if (frameNr++ % (smooth.scale < 0.7 ? 12 : 3) === 0 || app.manual) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
   layoutLabels();
   if (!app.manual) requestAnimationFrame(tick);
 }
-let screenT = 0, frameNr = 0;
+// If the computer cannot keep up (more than 30 ms per frame on average), draw a little less sharp; with room to spare, sharper again.
+const smooth = { t: 0, n: 0, scale: 1, good: 0 };
+function keepSmooth(now) {
+  if (document.hidden || now - smooth.t > 4000) { smooth.t = now; smooth.n = 0; return; }
+  if (++smooth.n < 60 && now - smooth.t < 2000) return;
+  const ms = (now - smooth.t) / smooth.n, old = smooth.scale;
+  smooth.t = now; smooth.n = 0; smooth.good = ms < 18 ? smooth.good + 1 : 0;
+  if (ms > 30) smooth.scale = Math.max(0.55, old * 0.85); else if (smooth.good >= 20 && old < 1) { smooth.scale = Math.min(1, old / 0.85); smooth.good = 0; }
+  if (smooth.scale !== old) { renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1) * smooth.scale); resize(); }
+}
+let screenT = 0, eqT = 0, frameNr = 0;
 function drawScore(t) {
   const st = app.live; if (!st) return;
   const c = st.counts, stats = st.stats?.total ? st.stats : null, live = {};
@@ -1130,6 +1212,7 @@ function ambient(t, dt) {
   O.garden.update(t, dt, present);
   if (t - screenT > 0.14) { screenT = t; const used = new Set(); for (const ag of app.agents.values()) for (const m of ag.spot.monitor || []) if (m.lit) used.add(m.onMat.map); for (const [k, tex] of Object.entries(SCREENS)) if (used.has(tex)) drawScreen(k, tex, t); }
   // busy rooms glow; amber when someone is waiting for you
+  let music = false;
   for (const R of O.rooms) {
     let act = 0, wait = 0;
     if (R.room && !R.room._dim) for (const ag of app.agents.values()) if (ag.data.project === R.room.id) { if (ag.data.status === "active") act++; else if (ag.data.status === "waiting") wait++; }
@@ -1138,8 +1221,10 @@ function ambient(t, dt) {
     const vis = O.floors[R.floor].cur.vis;
     R.edgeM.color.set(act ? "#34D399" : wait ? "#F59E0B" : R.accent);
     R.edgeM.opacity = vis * R.glow * (0.72 + Math.sin(t * 2.6 + R.i) * 0.28);
+    if (R.studio) { R.studio.update(!!act, dt); if (act) music = true; }
     R.halo.material.opacity = vis * R.glow * (0.14 + sky.dark() * 0.16);
   }
+  if (music && t - eqT > 0.08) { eqT = t; tickEq(t); }
   for (const m of [...O.rooms.flatMap((r) => r.desks.map((d) => d.monitor)), ...(O.ground?.slots || []).map((s) => s.monitor), ...(O.ground?.dirSlot?.monitors || [])]) {
     const target = m.lit ? 0.55 + Math.sin(t * 2 + m.screen.id) * 0.12 : 0;
     m.glow.material.opacity += (target - m.glow.material.opacity) * 0.1;
@@ -1184,6 +1269,7 @@ function updateCounters(st) {
     chip(`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-6h6v6"/></svg>`, c.projects_active, tn(c.projects_active, "project", "projects")) +
     (c.cloud_active ? chip("☁️ ", c.cloud_active, "cloud", "hot") : "") +
     (c.bots ? "" : "<!--") + chip(`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="8" width="14" height="11" rx="4"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg>`, c.bots, tn(c.bots, "bot", "bots")) + (c.bots ? "" : "-->");
+  if (c.projects_without_room) $("counters").innerHTML += `<span class="chip warn" title="${esc(tt("The building shows at most {n} projects at once. These projects do work and count in all figures.", { n: st.rooms.length }))}"><b>${c.projects_without_room}</b>${esc(tn(c.projects_without_room, "project does not fit in view", "projects do not fit in view"))}</span>`;
   $("counters").dataset.sig = "";
   $("subline").textContent = [UI.sample && !app.masked ? "" : app.masked ? tt("Privacy mode") : "Live", tt("updated {time}", { time: fmtTime(st.now) }), tn(c.processes, "{n} live process", "{n} live processes")].filter(Boolean).join(" · ");
 }
@@ -1211,7 +1297,7 @@ function renderBoard(st) {
   if (app.boardHtml === shownHtml) return;
   app.boardHtml = shownHtml; $("boardBody").innerHTML = shownHtml;
 }
-const PLACES = { garden: "in the garden", canteen: "in the canteen", terrace: "on the roof terrace", lounge: "in the lounge" };
+const PLACES = { gym: "in the gym", yoga: "in the yoga space", garden: "in the garden", canteen: "in the canteen", terrace: "on the roof terrace", lounge: "in the lounge" };
 // Separate window: gets the same list (without names in privacy mode) and only sends back who was clicked.
 const wire = new BroadcastChannel("agents-office");
 const sendList = () => { if (app.list_ && app.mode === "live") wire.postMessage({ list: app.list_, selected: app.selected }); };
@@ -1256,9 +1342,9 @@ function tourPlan() {
     if (ag.brk) people[ag.brk.seat.area] = (people[ag.brk.seat.area] || 0) + 1;
     else if (ag.data.status !== "idle") status.add(ag.data.kind === "bot" ? "bots" : ag.data.project);
   }
-  const top = floors[2], score_ = app.live?.stats?.total ? score.center(top) : null;
+  const top = floors[floors.length - 1], score_ = app.live?.stats?.total ? score.center(top) : null;
   const busy = O.rooms.filter((R) => R.room && !R.room._dim && status.has(R.room.id)).map((R) => ({ id: R.room.id, floor: R.floor, cx: R.cx }));
-  return tourShots({ floors, xT: O.floors[2].xT, busy, people, score: score_, botsBusy: status.has("bots") });
+  return tourShots({ floors, top: O.top, busy, people, score: score_, botsBusy: status.has("bots"), round: app.tour?.round || 0 });
 }
 function tourTick(dt) {
   if (!app.office) return;
@@ -1397,7 +1483,7 @@ async function loadReplay(id) {
   const recNames = new Set(recRooms.map((r) => r.project || r.name));
   const others = (app.live?.rooms || []).filter((x) => !recRooms.some((r) => r.id === x.id) && !recNames.has(x.name)).map((x) => ({ ...x, _dim: true }));
   // the 1st floor is always full (4 rooms); free places get dimmed live rooms that do not take part
-  const rooms = recRooms.concat(others).slice(0, Math.min(8, Math.max(4, recRooms.length)));
+  const rooms = recRooms.concat(others).slice(0, Math.max(4, recRooms.length));
   R.rooms = rooms; R.room = recRooms[0];
   const perRoom = {};
   for (const p of data.participants) perRoom[p.room] = (perRoom[p.room] || 0) + 1;
@@ -1585,6 +1671,13 @@ function closeDrawer() {
   $("drawer").classList.remove("open"); $("drawer").setAttribute("aria-hidden", "true");
   markSelected();
 }
+$("drawer").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.name) e.target.blur(); });
+$("drawer").addEventListener("change", (e) => {
+  const body = projectChange(e.target);
+  if (!body || app.masked) return;
+  e.target.blur();
+  post("/api/project", body).then((d) => { if (d?.stats && app.live) { app.live.stats = d.stats; overview.update(app.live); refreshDrawer(); } });
+});
 $("drawerClose").addEventListener("click", closeDrawer);
 
 const STATUS_TEXT = { active: "At work", waiting: "Waiting for you", idle: "On a break" };
@@ -1642,13 +1735,16 @@ function refreshDrawer() {
     const r = rooms.find((x) => x && x.id === app.selectedRoom);
     if (!r) return;
     $("drawerTitle").textContent = r.name;
-    $("drawerSub").innerHTML = `<span>${esc(tt("Project room"))} · ${esc(FLOOR_NAMES[roomGeom(r.id)?.floor ?? 1])}</span>${r.branch ? `<span>⎇ ${esc(r.branch)}</span>` : ""}${r._dim ? `<span class="status-pill idle">${esc(tt("not in this recording"))}</span>` : ""}`;
+    $("drawerSub").innerHTML = `<span>${esc(r.studio ? tt("Music studio") : tt("Project room"))} · ${esc(floorName(roomGeom(r.id)?.floor ?? 1))}</span>${r.branch ? `<span>⎇ ${esc(r.branch)}</span>` : ""}${r._dim ? `<span class="status-pill idle">${esc(tt("not in this recording"))}</span>` : ""}`;
     const inRoom = [...app.agents.values()].filter((ag) => ag.data.project === r.id);
     const rows = [[tt("Folder"), `<code>${esc(r.path || "—")}</code>`], [tt("Branch"), r.branch ? `<code>${esc(r.branch)}</code>` : tt("— (no git)")],
       [tt("Changed"), r.dirty == null ? "—" : tn(r.dirty, "{n} file", "{n} files")],
       [tt("Last commit"), r.last_commit ? `${esc(r.last_commit.subject)}<br><span style="color:#64748B">${fmtDT(r.last_commit.t)} · ${ago(r.last_commit.t)}</span>` : "—"],
       [tt("Activity"), r.last_activity ? `${fmtDT(r.last_activity)} <span style="color:#64748B">(${ago(r.last_activity)})</span>` : "—"]];
     const acts = r.path && !app.masked && !r.cloud_only && app.mode !== "replay" ? `<div class="acts"><button class="act-btn main" data-open='${esc(JSON.stringify({ project: r.id, action: "new" }))}'>${esc(tt("New Claude session"))}</button>${projectButton(r.id)}</div><p class="act-msg" role="status">${esc(app.openMsg?.id === r.id ? app.openMsg.text : "")}</p>` : "";
+    const known = !app.masked && app.mode === "live" && app.live?.stats?.projects?.find((p) => p.id === r.id);
+    if (known && body.contains(document.activeElement) && document.activeElement.matches(".pj-name, [data-space]")) return;   // do not refresh under your fingers
+    if (known) rows.unshift([tt("Name"), nameField(known)], [tt("Space"), spaceField(known)]);
     body.innerHTML = `${acts}<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
       <div class="section-title"><span>${esc(tt("Agents in this room"))}</span><span>${inRoom.length}</span></div>
       ${inRoom.map((ag) => `<div class="mini-agent" data-id="${esc(ag.id)}"><i class="dot s-${ag.data.status}"></i><div><div class="nm">${esc(ag.data.name)}</div><div class="ds">${esc(tt(ACT_TEXT[ag.data.activity] || ""))}${ag.data.target && !["idle", "thinking"].includes(ag.data.activity) ? " · " + esc(trunc(ag.data.target, 40)) : ""} · ${ag.data.replay ? esc(tt("recording")) : ago(ag.data.last_t)}</div></div></div>`).join("") || `<div class="note">${esc(tt("No recent sessions in this room."))}</div>`}`;

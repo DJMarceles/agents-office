@@ -30,10 +30,14 @@ export function readNumber(s, amount, comma = COMMA) {
 const cost = (min, rate) => Math.round(min * cents(rate) / 60);
 
 /** vat: percentage, 0 = do not show it */
-export function summary(projects, { rate = 0, own = false, ownRate = 0, vat = 0 }) {
+export function summary(projects, { rate = 0, own = false, ownRate = 0, vat = 0, cloud = false }) {
   const lines = projects.map((p) => ({ id: p.id, name: p.name, minutes: p.minutes, own: p.own, amount: cost(p.minutes, rate) + (own ? cost(p.own, ownRate) : 0) }));
-  const add = (k) => lines.reduce((s, l) => s + l[k], 0), amount = add("amount"), tax = Math.round(amount * vat / 100);
-  return { lines, minutes: add("minutes"), own: add("own"), amount, vat: tax, total: amount + tax };
+  const add = (k) => lines.reduce((s, l) => s + l[k], 0), amount = add("amount");
+  // reported cloud work: always a line of its own, never in the measured hours
+  const clouds = (cloud ? projects : []).filter((p) => p.cloud).map((p) => ({ id: p.id, name: p.name, minutes: p.cloud, amount: cost(p.cloud, rate) }));
+  const cloudMinutes = clouds.reduce((s, l) => s + l.minutes, 0), cloudAmount = clouds.reduce((s, l) => s + l.amount, 0);
+  const net = amount + cloudAmount, tax = Math.round(net * vat / 100);
+  return { lines, minutes: add("minutes"), own: add("own"), amount, clouds, cloudMinutes, cloudAmount, net, vat: tax, total: net + tax };
 }
 
 const format = (comma) => ({ SEP: comma ? ";" : ",", dec: (n) => comma ? n.toFixed(2).replace(".", ",") : n.toFixed(2),
@@ -43,11 +47,17 @@ const format = (comma) => ({ SEP: comma ? ";" : ",", dec: (n) => comma ? n.toFix
 export function csv(projects, rows, o, period, comma = COMMA) {
   const { SEP, dec, text } = format(comma);
   const sum = summary(projects, o), pay = o.rate > 0 || o.own && o.ownRate > 0, name = new Map(projects.map((p) => [p.id, p.name]));
-  const T = (s, v) => text(t(s, v)), guide = o.own ? [T("Guidance minutes"), T("Guidance hours")] : [];
-  const out = [[T("Period"), period.from, period.to], [], [T("Project"), T("Agent minutes"), T("Agent hours"), ...guide, ...(pay ? [UI.vat ? T("Amount excl. VAT") : T("Amount")] : [])]];
+  const T = (s, v) => text(t(s, v)), guide = o.own ? [T("Guidance minutes"), T("Guidance hours")] : [], price = pay ? [UI.vat ? T("Amount excl. VAT") : T("Amount")] : [];
+  const out = [[T("Period"), period.from, period.to], [], [T("Project"), T("Agent minutes"), T("Agent hours"), ...guide, ...price]];
   const line = (n, l) => [text(n), l.minutes, dec(l.minutes / 60), ...(o.own ? [l.own, dec(l.own / 60)] : []), ...(pay ? [dec(l.amount / 100)] : [])];
   for (const l of sum.lines) out.push(line(l.name, l));
-  out.push(line(t("Total"), sum), []);
+  out.push(line(sum.clouds.length ? t("Total measured") : t("Total"), sum), []);
+  if (sum.clouds.length) {
+    out.push([T("Cloud work (reported by the cloud, not measured)"), T("Agent minutes"), T("Agent hours"), ...price]);
+    for (const l of [...sum.clouds, { name: t("Total cloud work"), minutes: sum.cloudMinutes, amount: sum.cloudAmount }]) out.push([text(l.name), l.minutes, dec(l.minutes / 60), ...(pay ? [dec(l.amount / 100)] : [])]);
+    if (pay) out.push([UI.vat ? T("Together excl. VAT") : T("Together"), "", "", dec(sum.net / 100)]);
+    out.push([]);
+  }
   if (pay) out.push([T("Rate per agent hour"), dec(o.rate)], ...(o.own ? [[T("Rate per hour of guidance"), dec(o.ownRate)]] : []), ...(o.vat ? [[T("VAT {n}%", { n: o.vat }), dec(sum.vat / 100)], [T("Total incl. VAT"), dec(sum.total / 100)]] : []), []);
   out.push([T("Date"), T("Project"), T("Agent minutes"), T("Agent hours"), ...guide]);
   for (const r of rows) if (r.minutes || o.own && r.own) out.push([r.day, text(name.get(r.id)), r.minutes, dec(r.minutes / 60), ...(o.own ? [r.own, dec(r.own / 60)] : [])]);

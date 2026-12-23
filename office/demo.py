@@ -28,10 +28,12 @@ PROJECTS = [("bakery-webshop", "Clients", 6, 3, ["src/cart.ts", "src/checkout/pa
             ("garden-planner", "Products", 3, 2, ["src/beds.rs", "src/season.rs", "src/ui/grid.rs", "tests/season.rs"]),
             ("fleet-dashboard", "Clients", 2, 2, ["web/map.vue", "web/trips.vue", "api/trips.go", "api/trips_test.go"]),
             ("studio-website", "Internal", 1, 1, ["pages/index.astro", "pages/work.astro", "styles/site.css"]),
-            ("newsletter-engine", "Internal", 1, 0, ["send/queue.ts", "send/template.ts", "tests/queue.test.ts"])]
+            ("newsletter-engine", "Internal", 1, 0, ["send/queue.ts", "send/template.ts", "tests/queue.test.ts"]),
+            ("podcast-mixer", "Products", 3, 3, ["mixer/levels.py", "mixer/intro.py", "mixer/export.py", "tests/test_levels.py"])]
 # who is in the office when you open it: project, kind, state
 STAFF = [(0, "claude", "busy"), (0, "codex", "busy"), (1, "claude", "busy"), (1, "claude", "waiting"), (2, "claude", "busy"),
-         (3, "codex", "busy"), (3, "claude", "busy"), (4, "codex", "waiting"), (5, "claude", "break"), (6, "codex", "break"), (7, "claude", "break")]
+         (3, "codex", "busy"), (3, "claude", "busy"), (4, "codex", "waiting"), (5, "claude", "break"), (6, "codex", "break"), (7, "claude", "break"),
+         (8, "codex", "busy")]
 SUBJECTS = ["Add empty state", "Fix rounding in totals", "Split the form into steps", "Cover the edge cases with tests", "Speed up the first load",
             "Clean up unused code", "Show a clear error message", "Update the copy", "Add keyboard navigation", "Handle time zones"]
 
@@ -160,6 +162,7 @@ class Sample:
         os.makedirs(os.path.join(data, "hours"))
         with open(os.path.join(data, "hours", "own-prices.json"), "w", encoding="utf-8") as fh:    # invented subscriptions
             json.dump({"prices": [], "months": {time.strftime("%Y-%m", time.localtime(time.time() - 40 * 86400)): {"claude": 100, "codex": 50}}}, fh)
+        self._cloud_hours(os.path.join(data, "hours", "cloud-hours.json"))
         self.cfg = {**DEFAULTS, "company": "Example Studio", "sample": True, "stats": True, "claude_projects_dir": os.path.join(self.home, ".claude/projects"),
                     "codex_sessions_dir": os.path.join(self.home, ".codex/sessions"), "project_dirs": [os.path.join(self.home, "Projects")], "ignore_dirs": [],
                     "bots_file": "", "cloud": True, "cloud_file": "sample", "stats_file": os.path.join(data, "scoreboard.json"),
@@ -264,6 +267,16 @@ class Sample:
                 {"id": "sample2:", "source": "claude", "project": "garden-planner", "event": "thinking", "doing": "", "t": now - 9, "since": now - 9, "ref": ""},
                 {"id": "grok:", "source": "grok", "project": "weekly report", "event": "tool", "doing": "coding", "t": now - 20, "since": now - 300, "ref": ""},
                 {"id": "muse:", "source": "muse", "project": "", "event": "done", "doing": "", "t": now - 1500, "since": now - 1500, "ref": ""}]
+
+    def _cloud_hours(self, path: str):
+        """Times that invented cloud sessions reported, one of them without a project name."""
+        rows, day = {}, 86400
+        for i in range(24):
+            a = time.time() - (i + 1) * day * 0.9
+            name = "" if i == 2 else ("fleet-dashboard", "garden-planner")[i % 2]
+            rows[f"sample{i}:"] = [[int(a * 1000), int((a + self.rnd.uniform(12, 70) * 60) * 1000), name, ""]]
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"since": int((time.time() - 25 * day) * 1000), "links": {}, "rows": rows}, fh)
 
     def _keep_working(self):
         """Every few seconds someone takes a next step, so the office moves like a real working day."""

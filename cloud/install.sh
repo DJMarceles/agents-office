@@ -24,16 +24,19 @@ import urllib.request
 EVENTS = {"SessionStart": "start", "UserPromptSubmit": "thinking", "PreToolUse": "tool", "PostToolUse": "thinking",
           "PostToolUseFailure": "thinking", "Stop": "done", "SubagentStop": "gone", "SessionEnd": "gone"}
 READ, EDIT = {"Read", "Grep", "Glob", "WebSearch", "WebFetch"}, {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+WAIT = {"Agent", "Task", "Workflow"}   # waits for other agents: those count themselves
 TEST = re.compile(r"\b(pytest|jest|vitest|playwright|mypy|ruff|tsc|eslint|unittest|cargo test|go test"
                   r"|(npm|pnpm|yarn|bun)( run)? (test|lint))\b")
 def doing(tool: str, cmd: str) -> str:
     """Only the kind of work; the command or file itself never leaves this machine."""
-    return "reading" if tool in READ else "coding" if tool in EDIT else "testing" if TEST.search(cmd) else "running"
+    return "agents" if tool in WAIT else "reading" if tool in READ else "coding" if tool in EDIT else "testing" if TEST.search(cmd) else "running"
 def project(cwd: str) -> str:
     try:
         url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True, timeout=2).stdout.strip()
         if url:
             return re.sub(r"\.git$", "", re.split(r"[/:]", url)[-1])
+        # no remote repository: the main folder of the project, not the subfolder where the work happens to be
+        cwd = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=2).stdout.strip() or cwd
     except (OSError, subprocess.SubprocessError):
         pass
     name = os.path.basename((cwd or "").rstrip("/"))

@@ -14,7 +14,7 @@ export function buildConnect(floors, S) {
   const group = new THREE.Group(); group.name = "Connection";
   const riders = new THREE.Group(); group.add(riders);
   const frame = S.get("#475569", { rough: 0.35, metal: 0.4 }), glass = S.get("#BFE3F5", { opacity: 0.2, rough: 0.04, side: THREE.DoubleSide });
-  const segs = [0, 1].map(() => {
+  const segs = floors.slice(1).map(() => {
     const shaft = new THREE.Group(), stair = new THREE.Group();
     for (const g of [shaft, stair]) { g.matrixAutoUpdate = false; group.add(g); }
     for (const sx of [-0.8, 0.8]) for (const sz of [-0.8, 0.8]) rbox(shaft, 0.09, 1, 0.09, frame, sx, 0, sz, { r: 0.002 });
@@ -80,7 +80,7 @@ export function buildConnect(floors, S) {
   };
   // Height (metres above floor i) → world position; straight up inside the cage, slanted in between.
   function liftPoint(u) {
-    const i = Math.min(1, Math.floor(u)), g = gapOf(i), y = (u - i) * g.h, len = g.h - SLAB - WALL_H;
+    const i = Math.min(floors.length - 2, Math.floor(u)), g = gapOf(i), y = (u - i) * g.h, len = g.h - SLAB - WALL_H;
     const k = len > 0.2 ? THREE.MathUtils.clamp((y + 1.2 - WALL_H) / len, 0, 1) : u - i;
     return { x: LIFT.x, y: g.a.y + y, z: LIFT.z + g.a.z + g.dz * k, vis: g.vis, h: g.h };
   }

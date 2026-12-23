@@ -27,7 +27,7 @@ The hours overview is meant for a client, so it counts strictly, per minute, fro
 - Agents that work at the same time add up. Three agents for one hour is three agent hours. The elapsed time is shown separately.
 - A resumed or copied session counts once.
 - Your own guidance is off by default. A minute in which you worked on several projects is divided over them.
-- Cloud work does not count, because its times cannot be checked here.
+- Cloud work does not count, because its times cannot be checked here. With your own relay you can show it on a line of its own, marked as reported and not measured.
 
 The scoreboard counts in blocks of 5 minutes and comes out higher. Use it for your own trend, never for an invoice.
 

@@ -5,6 +5,14 @@ import { WIN, catName, num, hrs } from "./scoreboard.js";
 const day = (s, o = { day: "numeric", month: "short" }) => new Date(s + "T12:00:00").toLocaleDateString(LOCALE, o);
 const T = (s, v) => esc(t(s, v));
 
+// Name and kind of space of a project; also used in the room panel. Empty = the name from Codex or of the folder.
+export const nameField = (p) => `<input class="pj-name" data-name="${esc(p.id)}" value="${esc(p.name)}" maxlength="60" spellcheck="false" autocomplete="off" title="${T("Folder: {name}", { name: p.folder })}" data-folder="${esc(p.folder)}" aria-label="${T("Name of {name}", { name: p.name })}">`;
+export const spaceField = (p) => `<select data-space="${esc(p.id)}" aria-label="${T("Space of {name}", { name: p.name })}">${[["", t("Automatic")], ["office", t("Office")], ["studio", t("Music studio")]].map(([k, l]) => `<option value="${k}"${k === (p.space || "") ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+export function projectChange(el) {
+  const { name, space } = el.dataset;
+  return name ? { project: name, name: el.value.trim() === el.dataset.folder ? "" : el.value } : space ? { project: space, space: el.value } : null;
+}
+
 export function createOverview(root, { save }) {
   let win = "d7", data = null, open = false, sig = "", metric = "hours";
   const M = { hours: [t("Agent hours"), hrs], commits: [t("Commits"), num] };
@@ -37,7 +45,7 @@ export function createOverview(root, { save }) {
     if (!open || !data) return;
     const s = data.stats, c = data.counts;
     const key = JSON.stringify([s?.t, c, win, metric, data.masked]);
-    if (key === sig || root.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
+    if (key === sig || root.contains(document.activeElement) && /^(SELECT|INPUT)$/.test(document.activeElement.tagName)) return;
     sig = key;
     const box = root.querySelector(".ov-body"), y = box.scrollTop;
     if (!s?.total) { box.innerHTML = `<p class="ov-load">${T("Counting the past 30 days. The first time this can take a while.")}</p>`; return; }
@@ -50,7 +58,7 @@ export function createOverview(root, { save }) {
       ${compare(s)}
       <section><div class="ov-row"><h3>${T("{what} per day", { what: M[metric][0] })}</h3>${seg([["hours", T("Agent hours")], ["commits", T("Commits")]], metric, "metric")}</div>${chart(s.days)}</section>
       <section><h3>${T("Per category")}</h3><table class="ov-table">${head(["Category"], ["Agent hours", "wide"], ["Projects"], ["Sessions"], ["Commits"])}<tbody>${s.parts.map((p) => `<tr><td><b>${esc(catName(p.name))}</b></td><td class="wide"><div class="ov-bar"><i style="width:${p[win].hours / max * 78}%"></i><span>${hrs(p[win].hours)}</span></div></td><td>${num(p[win].projects)}</td><td>${num(p[win].sessions)}</td><td>${num(p[win].commits)}</td></tr>`).join("")}</tbody></table>${s.parts.length === 1 ? `<p class="ov-note">${T("Add your own categories, such as clients or internal work, in office.local.json.")}</p>` : ""}</section>
-      <section><h3>${T("Per project")}</h3>${s.parts.length > 1 ? `<p class="ov-note">${T("Wrong category? Pick another one here; your office remembers it.")}</p>` : ""}<table class="ov-table">${head(["Project"], ["Category", "l"], ["Agent hours"], ["Sessions"], ["Commits"])}<tbody>${s.projects.filter((p) => p[win].hours || p[win].commits).map((p) => `<tr><td><b>${esc(p.name)}</b></td><td><select data-project="${esc(p.id)}" aria-label="${T("Category of {name}", { name: p.name })}">${s.part_names.map((n) => `<option value="${esc(n)}"${n === p.part ? " selected" : ""}>${esc(catName(n))}</option>`).join("")}</select></td><td>${hrs(p[win].hours)}</td><td>${num(p[win].sessions)}</td><td>${num(p[win].commits)}</td></tr>`).join("") || `<tr><td colspan="5">${T("Nothing in this period.")}</td></tr>`}</tbody></table></section>
+      <section><h3>${T("Per project")}</h3><p class="ov-note">${T("A name from the Codex app appears here by itself. If you renamed a project in Claude, type that name here: Claude does not keep it on your computer. Your hours belong to the folder, so the figures stay the same. Empty a name to go back to the automatic one.")}${s.parts.length > 1 ? " " + T("Wrong category? Pick another one here; your office remembers it.") : ""}</p><table class="ov-table">${head(["Project"], ["Category", "l"], ["Space", "l"], ["Agent hours"], ["Sessions"], ["Commits"])}<tbody>${s.projects.filter((p) => p[win].hours || p[win].commits).map((p) => `<tr><td>${data.masked ? `<b>${esc(p.name)}</b>` : nameField(p) + (p.folder && p.folder !== p.name ? `<small class="pj-folder">${T("folder: {name}", { name: p.folder })}</small>` : "")}</td><td><select data-project="${esc(p.id)}" aria-label="${T("Category of {name}", { name: p.name })}">${s.part_names.map((n) => `<option value="${esc(n)}"${n === p.part ? " selected" : ""}>${esc(catName(n))}</option>`).join("")}</select></td><td>${data.masked ? "" : spaceField(p)}</td><td>${hrs(p[win].hours)}</td><td>${num(p[win].sessions)}</td><td>${num(p[win].commits)}</td></tr>`).join("") || `<tr><td colspan="6">${T("Nothing in this period.")}</td></tr>`}</tbody></table></section>
       <p class="ov-note">${T("Agent hours: blocks of 5 minutes per agent in which the log shows activity. Three agents working in parallel for one hour count as three hours. Commits are your own commits on this computer. Cloud work counts while this office is running.")}</p>`;
     box.scrollTop = y;
   }
@@ -64,6 +72,9 @@ export function createOverview(root, { save }) {
     const b = e.target.closest("[data-win],[data-metric]");
     if (b) { if (b.dataset.win) win = b.dataset.win; else metric = b.dataset.metric; render(); }
   });
+  const done = (st) => { if (st) data = { ...data, stats: st }; sig = ""; render(); };
+  root.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.name) e.target.blur(); });
+  root.addEventListener("change", (e) => { const body = projectChange(e.target); if (body) { e.target.blur(); save("/api/project", body).then(done); } });
   root.addEventListener("change", (e) => { if (e.target.dataset.project) { const { project } = e.target.dataset, part = e.target.value; e.target.blur(); save("/api/category", { project, category: part }).then((st) => { if (st) { data = { ...data, stats: st }; sig = ""; render(); } }); } });
   const over = (e) => { const c = e.target.closest?.(".col"); tip.classList.toggle("hidden", !c); if (c) { tip.textContent = c.dataset.tip; const r = c.getBoundingClientRect(), p = tip.parentElement.getBoundingClientRect(); tip.style.left = Math.min(p.width - 130, Math.max(130, r.left - p.left + r.width / 2)) + "px"; tip.style.top = r.top - p.top - 34 + "px"; } };
   root.addEventListener("mouseover", over); root.addEventListener("focusin", over);

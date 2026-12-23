@@ -7,7 +7,7 @@ import time
 from .events import TOOL_KINDS, iso, public_events
 from .i18n import t as t_
 from .redact import home_short
-from .state import ROLE, ROLE_NAME, main_files, parse_file, project_id, project_key, project_name, session_uid
+from .state import ROLE, ROLE_NAME, is_studio, main_files, parse_file, project_id, project_key, project_name, session_uid
 from . import gitinfo
 
 
@@ -129,7 +129,7 @@ def _assign_rooms(chosen: list[dict]) -> list[dict]:
                 "project": c["project"], "path": home_short(c["pkey"]) if c["pkey"] else "",
                 "branch": (repo or {}).get("branch") or c["sess"].get("branch"),
                 "dirty": (repo or {}).get("dirty"), "last_commit": (repo or {}).get("last_commit"),
-                "last_activity": None, "agents": 0,
+                "last_activity": None, "agents": 0, "studio": bool(c["pkey"] and is_studio(c["pkey"])),
             })
         room = next(r for r in rooms if r["id"] == rid)
         room["agents"] += 1

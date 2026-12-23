@@ -173,3 +173,28 @@ def test_old_logs_do_not_prove_that_nothing_was_deleted(world):
     _, claude, make, _, _ = world
     claude("a", [(-60 * 86400, "typed"), (-60 * 86400 + 60, "done")])
     assert make().book.meta["since"] == {"claude": (dt.date.today() - dt.timedelta(29)).isoformat()}
+
+
+def test_cloud_work_stands_apart_from_measured_hours(world):
+    _, claude, make, ask, _ = world
+    claude("a", [(0, "typed"), (60, "tool"), (600, "done")])
+    s, ms = make(), int(BASE * 1000)
+    s.clouds.take([{"id": "s1:", "a": ms, "b": ms + 1800_000, "project": "Client-A"}, {"id": "s2:", "a": ms, "b": ms + 600_000, "project": "cloud-only"},
+                   {"id": "s3:", "a": ms, "b": ms + 300_000, "project": ""}], ms)
+    r, m = ask(s, "client-a")
+    p = {x["name"]: x for x in r["projects"]}
+    assert m == {"client-a": 10, "cloud-only": 0} and (p["client-a"]["cloud"], p["cloud-only"]["cloud"]) == (30, 10)
+    assert r["elapsed"] == 10 and sum(x["minutes"] for x in r["rows"]) == 10
+    assert s.clouds.choose("session:s3", project_id("/w/client-a"))
+    assert {x["name"]: x["cloud"] for x in ask(s, "client-a")[0]["projects"]}["client-a"] == 35
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_cloud_line_only_on_request():
+    calc = os.path.join(os.path.dirname(__file__), "..", "web", "js", "hours-calc.js")
+    code = """import(require('url').pathToFileURL(%s)).then((m) => { const p = [{ id: 'a', name: 'A', minutes: 60, own: 0, cloud: 30 }, { id: 'b', name: 'B', minutes: 0, own: 0, cloud: 0 }], f = { from: 'x', to: 'y' };
+      const o = { rate: 100, vat: 21 }; console.log(JSON.stringify([m.summary(p, o), m.summary(p, { ...o, cloud: true }), m.csv(p, [], o, f, true), m.csv(p, [], { ...o, cloud: true }, f, true)])); })""" % json.dumps(calc)
+    off, on, csv_off, csv_on = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True, timeout=30).stdout)
+    assert (off["minutes"], off["total"], off["clouds"]) == (60, 12100, []) and "loud" not in csv_off
+    assert (on["minutes"], on["amount"], on["cloudMinutes"], on["net"], on["total"]) == (60, 10000, 30, 15000, 18150)
+    assert "Total measured;60" in csv_on and "Total cloud work;30;0,50;50,00" in csv_on and "Together;;;150,00" in csv_on

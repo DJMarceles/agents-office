@@ -4,12 +4,14 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
 import pytest
 
-from office import external, procs, state
+from cloud import report as hook_file
+from office import cloudhours, external, procs, state, stats
 from office.state import build_state
 from office.tail import clear_cache
 
@@ -154,3 +156,109 @@ def test_bots_report_themselves(relay, tmp_path, cfg):
 def test_bot_that_goes_silent(event, ago, expected):
     bots = external.relay_bots({"relay": [rec(event, ago, id="grok:", source="grok")]}, NOW)
     assert [b["status"] for b in bots] == [expected]
+
+
+# ---- cloud hours
+def start_relay(folder):
+    node = shutil.which("node")
+    if not node or int(subprocess.run([node, "-p", "process.versions.node.split('.')[0]"], capture_output=True, text=True).stdout or 0) < 22:
+        pytest.skip("needs Node 22 or newer")
+    p = subprocess.Popen([node, "--experimental-strip-types", os.path.join(ROOT, "tests", "relay_node.mjs")], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, env={**os.environ, "REPORT_TOKEN": REPORT, "READ_TOKEN": READ, "HOURS_DIR": folder})
+    return p, f"http://127.0.0.1:{int(p.stdout.readline())}"
+
+
+def book(tmp_path, url="", save=stats.save_json, **cfg):
+    (tmp_path / "cloud.json").write_text(json.dumps({"url": url, "token": READ}))
+    (tmp_path / "hours").mkdir(exist_ok=True)
+    return cloudhours.CloudBook(str(tmp_path / "hours"), {"cloud": True, "cloud_file": str(tmp_path / "cloud.json"), **cfg}, state.project_id, stats.load_json, save)
+
+
+def send(url, event, id="a:", project="webshop", **kw):
+    return call(url + "/v1/report", REPORT, json.dumps({"id": id, "event": event, "project": project, "source": "claude", **kw}).encode())[0]
+
+
+def test_times_survive_a_restart_until_the_office_has_them(tmp_path):
+    folder = str(tmp_path / "data")
+    p, url = start_relay(folder)
+    send(url, "thinking"), time.sleep(0.05), send(url, "tool", doing="reading"), time.sleep(0.05), send(url, "done")
+    p.terminate(), p.wait(10)
+    p, url = start_relay(folder)
+    try:
+        assert call(url + "/v1/hours", REPORT)[0] == 401                           # the cloud may not read the times back
+        first = call(url + "/v1/hours", READ)[1]
+        assert first["kept"] and len(first["rows"]) == 1 and first["rows"][0]["b"] - first["rows"][0]["a"] >= 90
+        assert set(first["rows"][0]) == {"n", "id", "a", "b", "project", "ref"}
+
+        def full(*_):
+            raise OSError("disk full")
+        failing = book(tmp_path, url, full)
+        failing.fetch()
+        assert failing.state == "error" and call(url + "/v1/hours", READ)[1]["rows"]   # not stored here, so not deleted there
+        off = book(tmp_path, url, cloud=False)
+        off.fetch()
+        assert off.state == "off" and call(url + "/v1/hours", READ)[1]["rows"]
+        b = book(tmp_path, url)
+        b.fetch()
+        assert b.state == "ok" and call(url + "/v1/hours", READ)[1]["rows"] == []
+        assert book(tmp_path, url).rows == b.rows and b.since
+        old = json.dumps({"epoch": "old", "until": 99}).encode()
+        send(url, "thinking"), time.sleep(0.05), send(url, "done")
+        assert call(url + "/v1/hours", READ, old)[0] == 409 and len(call(url + "/v1/hours", READ)[1]["rows"]) == 1
+    finally:
+        p.terminate()
+
+
+def test_which_time_counts():
+    """Same rules as on your computer: waiting, long silences and what a bot says about itself do not count."""
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    js = """import(%s).then(async (m) => { let t = 1e6; const r = m.createRelay('m'.repeat(32), 'l'.repeat(32), () => t, "");
+      const go = (d) => r(new Request('http://x/v1/report', { method: 'POST', headers: { authorization: 'Bearer ' + 'm'.repeat(32), 'content-length': '9' }, body: JSON.stringify({ source: 'claude', project: 'p', ...d }) }));
+      const run = async (id, steps) => { for (const [dt, event, doing] of steps) { t += dt; await go({ id, event, doing }); } };
+      await run('a:', [[0, 'start'], [50, 'thinking'], [60, 'tool', 'running'], [1200, 'thinking'], [30, 'done'], [500, 'thinking'], [400, 'tool', 'reading'], [10, 'waiting'], [90, 'thinking'], [20, 'tool', 'agents'], [600, 'thinking'], [5, 'gone']]);
+      await run('b:', [[0, 'tool', 'running'], [1900, 'thinking']]);
+      t += 1; await go({ id: 'muse:', source: 'muse', event: 'tool' }); t += 60; await go({ id: 'muse:', source: 'muse', event: 'done' });
+      const d = await (await r(new Request('http://x/v1/hours', { headers: { authorization: 'Bearer ' + 'l'.repeat(32) } }))).json();
+      console.log(JSON.stringify([d.kept, d.rows.map((x) => [x.id, (x.b - x.a) / 1000])])); })""" % json.dumps(os.path.join(ROOT, "cloud", "relay.ts"))
+    out = subprocess.run(["node", "--experimental-strip-types", "-e", js], capture_output=True, text=True, timeout=30)
+    assert json.loads(out.stdout) == [False, [["a:", 1290], ["a:", 10], ["a:", 20], ["a:", 5]]], out.stderr
+
+
+def test_never_double_and_linking(tmp_path):
+    b, H = book(tmp_path), 3600_000
+
+    def row(id, a, z, project="", ref=""):
+        return {"n": 1, "id": id, "a": a * H, "b": z * H, "project": project, "ref": ref}
+    assert b.take([row("s1:", 10, 11, "Webshop"), row("s1:", 11, 12, "Webshop"), row("s1:x", 10, 11, "Webshop"), row("s1:", 12, 13)], 1)
+    assert not b.take([row("s1:", 10, 12, "Webshop")], 1)                                 # fetched once more
+    b.take([row("s2:", 10, 11, ref="session_" + "a" * 12), row("s3:", 1, 2, ref="session_x\"><script>")], 1)
+    lo, hi = 0, 100 * 3600
+    got = {g["id"]: g for g in b.report(lo, hi, {"webshop": "p-0123456789"})}
+    assert (got["name:webshop"]["minutes"], got["name:webshop"]["project"]) == (240, "p-0123456789")   # 3 hours main session plus 1 hour subagent
+    assert got["session:s2"]["project"] == "" and got["session:s2"]["link"].endswith("a" * 12) and got["session:s3"]["link"] == ""
+    assert b.report(10.5 * 3600, 11 * 3600, {})[0]["minutes"] == 60                       # exactly half of the hour, two agents
+    assert b.choose("session:s2", "p-0123456789") and not b.choose("session:s2", "x") and not b.choose("does not exist", "p-0123456789")
+    again = book(tmp_path)
+    assert {g["id"]: g["project"] for g in again.report(lo, hi, {})}["session:s2"] == "p-0123456789"
+    assert again.choose("session:s2", "") and not any(g["project"] for g in again.report(lo, hi, {}) if g["id"] == "session:s2")
+
+
+def test_a_damaged_file_is_kept(tmp_path):
+    (tmp_path / "hours").mkdir()
+    (tmp_path / "hours" / "cloud-hours.json").write_text("{broken")
+    b = book(tmp_path)
+    assert b.rows == {} and any("broken" in n for n in os.listdir(tmp_path / "hours"))
+    b.fetch()
+    assert b.state == "off"
+
+
+def test_project_name_is_the_main_folder_and_both_hooks_are_equal(tmp_path):
+    repo = tmp_path / "shop" / "web" / "js"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(tmp_path / "shop")], check=True)
+    assert hook_file.project(str(repo)) == "shop"
+    assert hook_file.report({"hook_event_name": "PreToolUse", "tool_name": "Task", "session_id": "s"})["doing"] == "agents"
+    with open(os.path.join(ROOT, "cloud", "install.sh"), encoding="utf-8") as a, open(os.path.join(ROOT, "cloud", "report.py"), encoding="utf-8") as c:
+        inside = a.read().split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        assert [x for x in inside.splitlines() if x.strip()] == [x for x in c.read().splitlines() if x.strip()]

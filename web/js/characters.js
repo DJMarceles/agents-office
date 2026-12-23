@@ -1,5 +1,6 @@
 // Agents Office · Cartoon characters (rounded shapes) with procedural animation.
 import * as THREE from "three";
+import { skiUp, WALL_T } from "./gym.js";
 import { hash, capsuleGeo, sphereGeo, cylGeo, torusGeo, rboxGeo, canvasTex, blobShadow, damp, C } from "./kit.js";
 import { ACCENT } from "./i18n.js";
 
@@ -155,9 +156,11 @@ export function createCharacter(a) {
     snack: () => { const p = new THREE.Group(); part(p, rboxGeo(0.16, 0.045, 0.12, 0.02), M("#E3B07F", { rough: 0.9 }), 0, 0.04, 0); part(p, rboxGeo(0.17, 0.025, 0.13, 0.01), M("#84CC16", { rough: 0.8 })); part(p, rboxGeo(0.16, 0.045, 0.12, 0.02), M("#E3B07F", { rough: 0.9 }), 0, -0.035, 0); p.position.set(0, -0.42, 0.06); return [arms[1], p]; },
     paddle: () => { const p = new THREE.Group(); const b = part(p, cylGeo(0.105, 0.105, 0.025, 20), M("#DC2626", { rough: 0.7 }), 0, -0.14, 0); b.rotation.x = Math.PI / 2; part(p, cylGeo(0.018, 0.018, 0.12, 8), M("#D9A066")); p.position.set(0, -0.42, 0.03); return [arms[1], p]; },
     cue: () => { const p = new THREE.Group(); part(p, cylGeo(0.012, 0.022, 1.5, 8), M("#D9A066", { rough: 0.5 })); return [torso, p]; },
+    bells: () => { const p = new THREE.Group(); for (const sx of [-1, 1]) { part(p, sphereGeo(0.12, 14, 10), M("#DC2626", { rough: 0.45 }), sx * 0.31, -0.13, 0.02); part(p, torusGeo(0.07, 0.018, 8, 16), M("#334155", { metal: 0.5 }), sx * 0.31, 0.02, 0.02); } return [torso, p]; },
+    bag: () => { const p = new THREE.Group(); const b = part(p, capsuleGeo(0.13, 0.5), M("#8B6B45", { rough: 0.95 })); b.rotation.z = Math.PI / 2; p.position.set(0, 0.55, -0.21); return [torso, p]; },
     pad: () => { const p = new THREE.Group(); part(p, rboxGeo(0.24, 0.05, 0.13, 0.025), M("#1E293B", { rough: 0.4 })); part(p, sphereGeo(0.02, 8, 6), M("#F97316"), 0.07, 0.035, 0); part(p, sphereGeo(0.02, 8, 6), M("#38BDF8"), -0.07, 0.035, 0); p.position.set(0, 0.2, 0.36); return [torso, p]; },
   };
-  const ACT_PROP = { coffee: "cup", lunch: "snack", pingpong: "paddle", pool: "cue", gaming: "pad", lounge: "cup" };
+  const ACT_PROP = { coffee: "cup", lunch: "snack", pingpong: "paddle", pool: "cue", gaming: "pad", lounge: "cup", carry: "bells", carryrest: "bells", lunge: "bag", lungerest: "bag" };
   function showProp(name) {
     if (name && !props[name]) { const [parent, p] = makeProp[name](); p.traverse((o) => { o.userData.agentId = root.userData.agentId; }); parent.add(p); props[name] = p; }
     for (const [k, p] of Object.entries(props)) p.visible = k === name;
@@ -177,7 +180,7 @@ export function createCharacter(a) {
   root.userData.agentId = a.id;
   root.traverse((o) => { o.userData.agentId = a.id; });
 
-  const st = { t: Math.random() * 10, phase: 0, legX: 0, armLz: -0.08, lie: 0, armL: 0, armR: 0, armRz: -0.08, headX: 0, headY: 0, bob: 0, blink: 2 + Math.random() * 3, yawOff: 0 };
+  const st = { t: Math.random() * 10, phase: 0, legX: 0, armLz: -0.08, lie: 0, armL: 0, armR: 0, armRz: -0.08, crouch: 0, prone: 0, legLen: 1, splay: [0, 0], headX: 0, headY: 0, bob: 0, blink: 2 + Math.random() * 3, yawOff: 0 };
   const ch = {
     root, role, isBot, statusColor: null,
     setId(id) { root.traverse((o) => { o.userData.agentId = id; }); },
@@ -194,6 +197,7 @@ export function createCharacter(a) {
       if (selRing.visible) { const p = 0.5 + 0.5 * Math.sin(st.t * 4); selRing.scale.setScalar(1 + p * 0.35); beam.children[0].material.opacity = 0.32 + p * 0.18; beam.children[1].position.y = 2.55 + p * 0.18; beam.children[1].rotation.y = st.t * 2; }
       const t = st.t, k = 10;
       let legX = 0, armL = 0.05, armR = 0.05, armRz = -0.08, headX = 0, headY = 0, bob = 0, yawOff = 0, lean = null;
+      let crouch = 0, splay = [0, 0], armSide = null, step = null, prone = 0, legLen = 1;   // sports: bend the knees, spread the legs, arms sideways, own leg position
       const lie = pose.mode === "lie", clock = pose.clock ?? t;
       if (pose.mode === "walk") {
         st.phase += dt * 9.5 * (pose.speed || 1);
@@ -206,8 +210,6 @@ export function createCharacter(a) {
         const sit = pose.mode === "sit";
         if (lie) legX = -0.12;
         legX = sit ? -1.42 : 0;
-        legs[0].rotation.x = damp(legs[0].rotation.x, legX, k, dt);
-        legs[1].rotation.x = damp(legs[1].rotation.x, legX + (sit ? 0.06 : 0), k, dt);
         switch (pose.act) {
           case "typing":
             armL = -1.12 + Math.sin(t * 17) * 0.09; armR = -1.12 + Math.sin(t * 17 + 2.1) * 0.09;
@@ -257,11 +259,46 @@ export function createCharacter(a) {
           case "sun":
             armL = -2.7; armR = -2.7; armRz = 0.35; headX = 0.18 + Math.sin(t * 0.5) * 0.03; headY = Math.sin(t * 0.15) * 0.2;
             break;
+          case "mixing": // behind the turntables: one hand on the record, one on the knobs, head on the beat
+            armL = -1.0 + Math.sin(t * 6.6) * 0.1; armR = -1.15 + Math.sin(t * 2.1) * 0.12; headX = 0.2 + Math.max(0, Math.sin(t * 6.6)) * 0.14; headY = Math.sin(t * 0.6) * 0.3; bob = Math.max(0, Math.sin(t * 6.6)) * 0.02;
+            break;
+          case "ski": {
+            const u = skiUp(clock + (pose.side ? 0.8 : 0));
+            armL = armR = -0.75 - 1.95 * u; lean = 0.55 * (1 - u); crouch = 0.22 * (1 - u); headX = -0.1;
+            break;
+          }
+          case "row": {
+            const u = 0.5 - 0.5 * Math.cos(clock * 2.9);   // 0 = at the front, 1 = pulled out
+            armL = armR = -1.45 + 0.75 * u; lean = 0.3 - 0.55 * u; step = [-1.5, -1.5]; legLen = 0.72 + 0.28 * u;
+            break;
+          }
+          case "wallball": {
+            const c = (clock + (pose.side ? 1.1 : 0)) % WALL_T, down = c < 0.9 ? Math.sin(Math.PI * c / 0.9) : 0, up = c >= 0.8 && c < 1.7;
+            armL = armR = up ? -2.7 : -1.35; crouch = 0.45 * down; lean = 0.22 * down; headX = up ? -0.35 : -0.1; bob = up && c < 1.1 ? 0.06 : 0;
+            break;
+          }
+          case "burpee": {
+            const c = clock % 4.2;
+            if (c < 0.5) { crouch = 0.5; armL = armR = -0.9; lean = 0.5; } else if (c < 1.8) { prone = 1; armL = armR = -1.2 - 0.3 * Math.sin((c - 0.5) * 4.8); bob = 0.2; } else if (c < 2.5) { crouch = 0.45; armL = armR = 0.6; lean = 0.35; } else if (c < 3.1) { bob = Math.sin((c - 2.5) / 0.6 * Math.PI) * 0.42; armL = armR = -2.6; step = [-0.35, -0.35]; } else crouch = c < 3.4 ? 0.25 : 0;
+            break;
+          }
+          case "push": { const s2 = Math.sin(clock * 7); armL = armR = -1.75; lean = 0.8; crouch = 0.14; step = [0.25 + s2 * 0.5, 0.25 - s2 * 0.5]; headX = -0.45; break; }
+          case "pull": { const s2 = Math.sin(clock * 4.6); armL = -1.15 + s2 * 0.45; armR = -1.15 - s2 * 0.45; lean = -0.24; crouch = 0.2; step = [-0.3, -0.1]; break; }
+          case "stride": case "carry": { const s2 = Math.sin(clock * 8.5); step = [s2 * 0.5, -s2 * 0.5]; armL = armR = 0; if (pose.act === "stride") { armL = -s2 * 0.45; armR = s2 * 0.45; } bob = Math.abs(Math.cos(clock * 8.5)) * 0.03; break; }
+          case "carryrest": break;
+          case "lunge": { const s2 = Math.sin(clock * 3.3), a = Math.abs(s2); step = [s2 * 0.85, -s2 * 0.85]; crouch = 0.3 * a; armL = armR = -2.5; armSide = 0.35; break; }
+          case "lungerest": armL = armR = -2.5; armSide = 0.35; break;
+          case "lotus": step = [-1.45, -1.3]; splay = [-1.1, -1.0]; legLen = 0.85; armL = armR = -0.72; armSide = 0.32; lean = 0; bob = Math.sin(t * 0.9) * 0.008; headX = 0.06; break;
+          case "tree": step = [0, -0.45]; splay = [0, 0.75]; legLen = 1; armL = armR = -3.0; armSide = -0.22; yawOff = Math.sin(t * 0.6) * 0.03; break;
+          case "warrior": splay = [0.72, 0.5]; crouch = 0.16; armL = armR = 0; armSide = 1.5; headY = 0; break;
+          case "rest": armL = armR = 0.05; armSide = 0.5; splay = [0.16, 0.16]; headX = 0; break;
           default: // calm: arms in lap, breathing, looking around now and then
             armL = sit ? -0.55 : 0.04; armR = sit ? -0.55 : 0.04;
             headX = Math.sin(t * 0.35) * 0.04; headY = Math.sin(t * 0.23) * 0.35;
             yawOff = sit ? Math.sin(t * 0.11) * 0.25 + 0.35 : 0;
         }
+        legs[0].rotation.x = damp(legs[0].rotation.x, step ? step[0] : legX, step ? 16 : k, dt);
+        legs[1].rotation.x = damp(legs[1].rotation.x, step ? step[1] : legX + (sit ? 0.06 : 0), step ? 16 : k, dt);
       }
       st.armL = damp(st.armL, armL, pose.act === "typing" ? 22 : k, dt);
       st.armR = damp(st.armR, armR, pose.act === "typing" ? 22 : k, dt);
@@ -270,22 +307,25 @@ export function createCharacter(a) {
       st.bob = damp(st.bob, bob, 20, dt);
       st.yawOff = damp(st.yawOff, yawOff, 1.5, dt);
       arms[0].rotation.x = st.armL; arms[1].rotation.x = st.armR; arms[1].rotation.z = st.armRz;
-      const armLz = pose.act === "sun" && pose.mode !== "walk" ? -0.35 : pose.act === "typing" && pose.mode !== "walk" ? -0.28 : pose.act === "gaming" && pose.mode !== "walk" ? -0.22 : 0.08;
+      st.crouch = damp(st.crouch, crouch, 14, dt); st.prone = damp(st.prone, prone, 12, dt); st.legLen = damp(st.legLen, legLen, 14, dt);
+      legs.forEach((leg, i) => { st.splay[i] = damp(st.splay[i], splay[i], 8, dt); leg.rotation.z = (i ? 1 : -1) * st.splay[i]; leg.scale.y = st.legLen * (1 - st.crouch); });
+      const armLz = armSide != null ? -armSide : pose.act === "sun" && pose.mode !== "walk" ? -0.35 : pose.act === "typing" && pose.mode !== "walk" ? -0.28 : pose.act === "gaming" && pose.mode !== "walk" ? -0.22 : 0.08;
       arms[0].rotation.z = armLz;
       if (pose.act === "gaming" && pose.mode !== "walk") arms[1].rotation.z = 0.22;
+      if (armSide != null) arms[1].rotation.z = armSide;
       const atRest = pose.mode !== "walk";
       showProp(atRest ? ACT_PROP[pose.act] : null);
       if (props.cue?.visible) {
         if (pose.side) { props.cue.position.set(0.32, 0.12, 0.28); props.cue.rotation.set(0, 0, 0); } else { props.cue.position.set(0.12, 0.2, 0.62); props.cue.rotation.set(1.5, 0, 0); }
       }
       st.lie = damp(st.lie, lie ? 1 : 0, 5, dt);
-      body.rotation.x = -Math.PI / 2 * st.lie;
+      body.rotation.x = Math.PI / 2 * (st.prone - st.lie);
       if (pose.act === "typing" && pose.mode !== "walk") arms[1].rotation.z = 0.28;
       head.rotation.x = st.headX; head.rotation.y = st.headY;
-      body.position.y = st.bob;
+      body.position.y = st.bob - 0.5 * st.crouch;
       body.rotation.y = st.yawOff;
       torso.scale.y = 1 + Math.sin(t * 1.8) * 0.012;
-      torso.rotation.x = lie ? 0.42 : lean != null ? lean : pose.mode === "sit" ? (pose.act === "typing" ? 0.1 : -0.05) : pose.act === "reading" ? 0.12 : 0;
+      torso.rotation.x = lie ? (pose.act === "rest" ? 0 : 0.42) : lean != null ? lean : pose.mode === "sit" ? (pose.act === "typing" ? 0.1 : -0.05) : pose.act === "reading" ? 0.12 : 0;
       paper.visible = pose.act === "reading" && pose.mode !== "walk";
       // blinking
       st.blink -= dt;

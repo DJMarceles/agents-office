@@ -9,6 +9,7 @@ Your agents' logs contain client names, code and sometimes keys. This page says 
 | `~/.claude/projects`, `~/.codex/sessions` | which session does what, and when |
 | running processes (`ps`, `lsof`) | is the session still alive |
 | git in your project folders | branch, number of changed files, commit titles and counts |
+| `~/.codex/.codex-global-state.json` | the names you gave projects in the Codex app; everything else in it is skipped |
 | `bots.json`, `bots_dirs` (optional) | names of your own bots |
 
 It only reads these. It never changes a log or a repository. Git can run programs that a project names in its own `.git/config`; the office switches that off, because it also looks at folders you have not opened yet. If a project brings its own filters, the office does not count its changed files.
@@ -22,6 +23,8 @@ All in `data/`, on your computer, outside git:
 - `hours/usage.db` and a daily copy: models and numbers of tokens per day and project, without an end date
 - `hours/diary/`: the same as CSV files, with the names of your projects
 - `hours/own-prices.json`: your own prices and what you pay per month
+- `hours/projects.json`: names and kind of space you chose per project
+- `hours/cloud-hours.json`: only with your own relay; times, project names and session numbers of cloud work
 - `categories.json`: which project belongs to which category
 
 These files hold times, counts, amounts you filled in and project folders. No prompts, answers or code.
@@ -30,11 +33,11 @@ These files hold times, counts, amounts you filled in and project folders. No pr
 
 Nothing by default. Three settings change that, and all three are off:
 
-- `cloud`: fetches the list of cloud agents from the relay **you** host. There is no default address.
+- `cloud`: fetches the list of cloud agents and their hours from the relay **you** host, and tells it which hours are stored here so it can delete them. There is no default address.
 - `claude_cli`: runs `claude agents --json` on your computer.
 - `codex_cloud`: runs `codex cloud list`, which contacts OpenAI with your own login.
 
-The hook in `cloud/` sends from a cloud environment to your relay: project name, session number and kind of work. See [docs/cloud.md](docs/cloud.md).
+The hook in `cloud/` sends from a cloud environment to your relay: project name, session number and kind of work. The relay keeps the times worked until the office has fetched them, at most 90 days. See [docs/cloud.md](docs/cloud.md).
 
 ## What protects you
 

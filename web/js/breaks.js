@@ -1,4 +1,4 @@
-// Agents Office · Indoor break areas: canteen (ground floor) and roof terrace (2nd floor).
+// Agents Office · Indoor break areas: canteen (ground floor) and roof terrace (top floor).
 // The spots in the garden are in garden.js. Everything here is atmosphere, not data.
 const FACE_R = Math.PI / 2, FACE_BACK = Math.PI, FACE_FRONT = 0;
 
@@ -19,13 +19,13 @@ export function indoorSeats(floors) {
     add("canteen", 0, "lunch", x, LONG_TABLE.z - LONG_TABLE.off, FACE_FRONT);
     add("canteen", 0, "lunch", x, LONG_TABLE.z + LONG_TABLE.off, FACE_BACK, { via: [[-1.1, 2.95], [-1.1, 6.35], [x, 6.35]] });
   }
-  const top = floors[2];
+  const top = floors[floors.length - 1], up = top.index;
   if (top.xT != null) {
-    for (const [x, z] of LOUNGERS) add("terrace", 2, "sun", x, z, FACE_FRONT, { pose: "lie", y: 0.3, via: [[11.1, 3.5], [11.1, -2.9], [x, -2.9]] });
-    for (const t of TERRACE_TABLES) stoolsAround(t, 0.95).forEach((s, k) => add("terrace", 2, k === 1 ? "lunch" : "coffee", s.x, s.z, s.rot, { y: 0.04, via: s.z < t[1] ? [[11.1, 3.5], [11.1, -0.9], [s.x, -0.9]] : [] }));
-    add("terrace", 2, "chat", top.xT + 1.3, -5.9, FACE_BACK, { pose: "stand" });
-    add("terrace", 2, "chat", 14.3, -2.4, FACE_R, { pose: "stand" });
+    for (const [x, z] of LOUNGERS) add("terrace", up, "sun", x, z, FACE_FRONT, { pose: "lie", y: 0.3, via: [[11.1, 3.5], [11.1, -2.9], [x, -2.9]] });
+    for (const t of TERRACE_TABLES) stoolsAround(t, 0.95).forEach((s, k) => add("terrace", up, k === 1 ? "lunch" : "coffee", s.x, s.z, s.rot, { y: 0.04, via: s.z < t[1] ? [[11.1, 3.5], [11.1, -0.9], [s.x, -0.9]] : [] }));
+    add("terrace", up, "chat", top.xT + 1.3, -5.9, FACE_BACK, { pose: "stand" });
+    add("terrace", up, "chat", 14.3, -2.4, FACE_R, { pose: "stand" });
   }
-  if (top.kind === "war") for (const x of [-5.3, -4.3]) add("lounge", 2, "lounge", x, 5.55, FACE_BACK, { y: 0.02 });
+  if (top.kind === "war") for (const x of [-5.3, -4.3]) add("lounge", up, "lounge", x, 5.55, FACE_BACK, { y: 0.02 });
   return seats;
 }

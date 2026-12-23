@@ -39,10 +39,17 @@
   <label><span>Client</span> <input id="client" placeholder="Name of the client" autocomplete="off"></label>
   <label><span>By</span> <input id="sender" autocomplete="off"></label>
   <label class="row"><span><input type="checkbox" id="daily"> <span>Breakdown per day</span></span></label>
+  <label class="row" id="cloudRow" hidden><span><input type="checkbox" id="cloud"> <span>Show cloud work on a line of its own</span></span></label>
   <label class="row"><span><input type="checkbox" id="tokens"> <span>Show models and tokens (without costs)</span></span></label>
   <div class="acts"><button class="main" id="pdf">Save as PDF</button><button id="csv">CSV for Excel</button></div>
   </div>
   <p class="hint" id="warn"></p>
+  <div class="client" id="cloudBox" hidden>
+  <h2>Cloud work</h2>
+  <p class="hint">Reported by the cloud itself, so separate from your measured hours. Choose the project it belongs to on each line.</p>
+  <div class="clouds" id="cloudList"></div>
+  <p class="hint" id="cloudState"></p>
+  </div>
 </aside>
 <main id="doc" class="doc" aria-live="polite"></main>
 <script type="module" src="js/hours.js"></script>

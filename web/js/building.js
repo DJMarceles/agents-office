@@ -5,11 +5,12 @@ import { C, MatScope, hash, rbox, box, cyl, sphere, mesh, rboxGeo, planeGeo, cyl
 import { BAR_STOOLS, HIGH_TABLES, LONG_TABLE, LOUNGERS, TERRACE_TABLES, stoolsAround, indoorSeats } from "./breaks.js";
 import { buildGarden } from "./garden.js";
 import { buildConnect, STAIR } from "./connect.js";
+import { studioGear, studioDesk } from "./studio.js";
 import { ACCENT, UI, t, tn } from "./i18n.js";
 
 export const W = 30, D = 14, FH = 3.6, SLAB = 0.3, WALL_H = FH - SLAB, SILL = 0.95, CORR_Z = 1.5, WT = 0.24;
 export const ROOM_ACCENTS = ["#F97316", "#0EA5E9", "#8B5CF6", "#10B981", "#EC4899", "#14B8A6", "#F59E0B", "#6366F1"];
-export const FLOOR_NAMES = [t("Ground floor"), t("1st floor"), t("2nd floor")];
+export const floorName = (i) => i === 0 ? t("Ground floor") : i === 1 ? t("1st floor") : i === 2 ? t("2nd floor") : i === 3 ? t("3rd floor") : t("{n}th floor", { n: i });
 const BOT_HUES = ["#14B8A6", "#8B5CF6", "#0EA5E9", "#F43F5E", "#6366F1", "#84CC16", "#06B6D4", "#A855F7", "#22C55E", "#3B82F6"];
 export const botHue = (bot) => bot.role === "director" ? C.accent : BOT_HUES[hash(bot.id) % BOT_HUES.length];
 const trunc = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -108,7 +109,7 @@ function tallPlant(g, S, x, z, seed = 0) {
   return p;
 }
 
-function chair(g, S, x, z, ry, acc) {
+export function chair(g, S, x, z, ry, acc) {
   const c = new THREE.Group(); c.position.set(x, 0, z); c.rotation.y = ry; g.add(c);
   const dark = S.get("#334155", { rough: 0.5 });
   for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; rbox(c, 0.05, 0.04, 0.3, dark, Math.sin(a) * 0.14, 0.03, Math.cos(a) * 0.14, { r: 0.015, ry: a }); }
@@ -119,13 +120,13 @@ function chair(g, S, x, z, ry, acc) {
 }
 
 // Desk; screen at the "back" (−z local), person sits at +z. Returns the screen.
-function desk(g, S, x, z, ry, w = 1.5, d = 0.75, o = {}) {
+export function desk(g, S, x, z, ry, w = 1.5, d = 0.75, o = {}) {
   const dk = new THREE.Group(); dk.position.set(x, 0, z); dk.rotation.y = ry; g.add(dk);
-  const top = S.get(o.director ? "#E3B07F" : C.woodL, { rough: 0.55 });
+  const top = S.get(o.top || (o.director ? "#E3B07F" : C.woodL), { rough: 0.55 });
   rbox(dk, w, 0.05, d, top, 0, 0.7, 0, { r: 0.02 });
   const legM = S.get("#475569", { rough: 0.4, metal: 0.3 });
   for (const sx of [-1, 1]) rbox(dk, 0.05, 0.7, d - 0.12, legM, sx * (w / 2 - 0.08), 0, 0, { r: 0.02 });
-  rbox(dk, w - 0.25, 0.35, 0.03, S.get(o.director ? C.accent : C.woodD, { rough: 0.6 }), 0, 0.3, -d / 2 + 0.08, { r: 0.012 });
+  rbox(dk, w - 0.25, 0.35, 0.03, S.get(o.front || (o.director ? C.accent : C.woodD), { rough: 0.6 }), 0, 0.3, -d / 2 + 0.08, { r: 0.012 });
   if (o.director) rbox(dk, w, 0.04, 0.03, S.get(C.accent, { rough: 0.4 }), 0, 0.68, d / 2 - 0.01, { r: 0.01 });
   const screens = [];
   const monN = o.dual ? 2 : 1;
@@ -137,12 +138,14 @@ function desk(g, S, x, z, ry, w = 1.5, d = 0.75, o = {}) {
     rbox(mon, 0.04, 0.2, 0.03, legM, 0, 0.01, -0.02, { r: 0.012 });
     rbox(mon, 0.6, 0.38, 0.035, S.get("#1E293B", { rough: 0.35 }), 0, 0.17, 0, { r: 0.02 });
     const scr = new THREE.Mesh(planeGeo(0.55, 0.33), S.get("#1E293B", { rough: 0.3 }));
-    scr.position.set(0, 0.36, 0.019); mon.add(scr);
+    scr.position.set(0, 0.36, 0.019); scr.userData.dyn = true; mon.add(scr);
     const glow = glowSprite(o.glow || C.accentL, 1.0, 0); glow.position.set(0, 0.36, 0.12); mon.add(glow);
     screens.push({ screen: scr, glow });
   }
-  rbox(dk, 0.46, 0.022, 0.15, S.get("#E2E8F0", { rough: 0.5 }), -0.05, 0.75, 0.08, { r: 0.008, cast: false });
-  sphere(dk, 0.03, S.get("#E2E8F0"), 0.28, 0.765, 0.1, { ws: 10, hs: 8, cast: false }).scale.set(1, 0.5, 1.4);
+  if (!o.gear) {
+    rbox(dk, 0.46, 0.022, 0.15, S.get("#E2E8F0", { rough: 0.5 }), -0.05, 0.75, 0.08, { r: 0.008, cast: false });
+    sphere(dk, 0.03, S.get("#E2E8F0"), 0.28, 0.765, 0.1, { ws: 10, hs: 8, cast: false }).scale.set(1, 0.5, 1.4);
+  }
   if (o.mug) { cyl(dk, 0.04, 0.035, 0.1, S.get(o.mug, { rough: 0.4 }), w / 2 - 0.22, 0.75, -0.05, { seg: 12 }); }
   if (o.papers) { rbox(dk, 0.28, 0.03, 0.2, S.get("#FFFFFF", { rough: 0.9 }), w / 2 - 0.3, 0.75, 0.12, { r: 0.004, ry: 0.2, cast: false }); }
   if (o.plant) plant(dk, S, w / 2 - 0.14, -0.18, 0.45, o.seed || 0).position.y = 0.75;
@@ -206,7 +209,7 @@ function qaBoard(g, S, x, z, ry, accent) {
   [["red", "#EF4444", -0.11], ["amber", "#F59E0B", 0], ["green", "#10B981", 0.11]].forEach(([k, col, lx]) => {
     const off = S.get("#3B4556", { rough: 0.3 });
     const on = S.dim ? off : S.own(new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 2.2, roughness: 0.3 }));
-    const m = sphere(b, 0.045, off, lx, 1.92, 0.07, { ws: 12, hs: 10, cast: false });
+    const m = sphere(b, 0.045, off, lx, 1.92, 0.07, { ws: 12, hs: 10, cast: false }); m.userData.dyn = true;
     const halo = glowSprite(col, 0.9, 0); halo.position.set(lx, 1.92, 0.14); b.add(halo);
     lamps[k] = { mesh: m, on, off, halo };
   });
@@ -453,7 +456,7 @@ function liftCore(g, S, colliders, idx) {
   rbox(g, 0.06, 2.2, 0.5, door, x1 + 0.01, 0, (z0 + z1) / 2 - 0.27, { r: 0.01 });
   rbox(g, 0.06, 2.2, 0.5, door, x1 + 0.01, 0, (z0 + z1) / 2 + 0.27, { r: 0.01 });
   rbox(g, 0.05, 2.34, 1.18, S.get("#475569", { rough: 0.4 }), x1 + 0.005, 0, (z0 + z1) / 2, { r: 0.01, cast: false });
-  const t = canvasTex(256, 96, (ctx) => { ctx.fillStyle = "#0F172A"; roundRect(ctx, 0, 0, 256, 96, 20); ctx.fill(); ctx.fillStyle = C.accent; ctx.font = `800 54px ${FONT}`; ctx.fillText(["0", "1", "2"][idx] + "  ▲▼", 28, 68); });
+  const t = canvasTex(256, 96, (ctx) => { ctx.fillStyle = "#0F172A"; roundRect(ctx, 0, 0, 256, 96, 20); ctx.fill(); ctx.fillStyle = C.accent; ctx.font = `800 54px ${FONT}`; ctx.fillText(idx + "  ▲▼", 28, 68); });
   signPlane(g, S, t, 0.5, 0.19, x1 + 0.04, 2.55, (z0 + z1) / 2, Math.PI / 2);
   colliders.push([x0, x1 + 0.1, z0, z1]);
 }
@@ -482,20 +485,20 @@ function stairWell(g, S) {
   mesh(g, planeGeo(hw * 2, 0.9), gl, xb, 0.5, z, { cast: false, ry: Math.PI / 2 });
 }
 
-// Project rooms (1st and possibly 2nd floor)
-function projectRooms(g, S0, floorIdx, list, startIdx, minDesks, out, colliders, n = 4) {
+// Project rooms, or music studios with studio = true: same sizes and routes, different furniture
+function projectRooms(g, S0, floorIdx, list, startIdx, minDesks, out, colliders, n = 4, { studio = false, base = 0 } = {}) {
   const rw = W / 4;
   for (let k = 0; k < n; k++) {
     const room = list[k] || null;
     const ri = startIdx + k;
     const S = room && !room._dim ? S0 : S0.dimScope;
     const x0 = -W / 2 + k * rw, x1 = x0 + rw, cx = (x0 + x1) / 2;
-    const accent = room ? ROOM_ACCENTS[ri % ROOM_ACCENTS.length] : "#94A3B8";
+    const accent = room ? ROOM_ACCENTS[(ri - base + (studio ? 2 : 0)) % ROOM_ACCENTS.length] : "#94A3B8";
     const rg = new THREE.Group(); g.add(rg);
     const z0 = -D / 2 + WT, z1 = CORR_Z;
-    const fl = floorSurface(rg, S, x0 + (k === 0 ? WT : 0.03), x1 - (k === n - 1 ? WT : 0.03), z0, z1 - 0.03, textures().planks, "#FFFFFF", 2.4, 0.006);
+    const fl = floorSurface(rg, S, x0 + (k === 0 ? WT : 0.03), x1 - (k === n - 1 ? WT : 0.03), z0, z1 - 0.03, textures().planks, studio ? "#6B4A3A" : "#FFFFFF", 2.4, 0.006);
     fl.userData.roomId = room?.id || null; fl.userData.pick = "room";
-    rug(rg, S, cx - 0.2, -4.4, rw - 1.6, 2.4, new THREE.Color(accent).lerp(new THREE.Color("#FFFFFF"), 0.78).getStyle());
+    rug(rg, S, cx - 0.2, -4.4, rw - 1.6, 2.4, new THREE.Color(accent).lerp(new THREE.Color(studio ? "#1E1B2E" : "#FFFFFF"), 0.78).getStyle());
     if (k > 0) glassPartition(g, S0, -D / 2 + WT, CORR_Z, x0, "z");
     glassPartition(g, S0, x0 + (k === 0 ? WT : 0), x1 - (k === n - 1 ? WT : 0), CORR_Z, "x", [cx - 0.65, cx + 0.65]);
     if (k > 0) colliders.push([x0 - 0.06, x0 + 0.06, -D / 2, CORR_Z]);
@@ -508,26 +511,30 @@ function projectRooms(g, S0, floorIdx, list, startIdx, minDesks, out, colliders,
       const dx = x0 + 0.7 + span * (d + 0.5) / nd;
       const dz = -5.35;
       const dw = Math.min(1.5, span / nd - 0.2);
-      const res = desk(rg, S, dx, dz, 0, dw, 0.75, { mug: d % 2 ? null : C.accent, papers: d % 2 === 1, plant: d === nd - 1 && nd < 4, seed: ri + d });
+      const res = desk(rg, S, dx, dz, 0, dw, 0.75, studio ? { gear: true, top: "#2B2438", front: "#15121F", glow: "#C4B5FD" } : { mug: d % 2 ? null : C.accent, papers: d % 2 === 1, plant: d === nd - 1 && nd < 4, seed: ri + d });
+      if (studio) studioDesk(res.group, S, d, dw, accent);
       chair(rg, S, dx - 0.05, dz + 0.95, Math.PI, accent);
       desks.push({ seat: { x: dx - 0.05, z: dz + 0.95, rot: Math.PI }, monitor: res.screens[0] });
       colliders.push([dx - dw / 2, dx + dw / 2, dz - 0.4, dz + 0.4]);
     }
-    bookshelf(rg, S, x0 + 0.32 + (k === 0 ? WT : 0), -2.5, Math.PI / 2, 1.5, 1.75, ri);
+    if (!studio) bookshelf(rg, S, x0 + 0.32 + (k === 0 ? WT : 0), -2.5, Math.PI / 2, 1.5, 1.75, ri);
     colliders.push([x0, x0 + 0.55 + (k === 0 ? WT : 0), -3.3, -1.7]);
     const ax = x0 + 2.35;
-    archiveTable(rg, S, ax, -1.45, 1.9, 0.9, ri);
+    const gear = studio ? studioGear(rg, S, { x0: x0 + (k === 0 ? WT : 0), x1: x1 - (k === n - 1 ? WT : 0), z0, cx, ax, accent, front: CORR_Z, seed: ri }) : null;
+    if (!studio) archiveTable(rg, S, ax, -1.45, 1.9, 0.9, ri);
     colliders.push([ax - 0.95, ax + 0.95, -1.9, -1.0]);
     const read = [{ x: ax - 0.45, z: -0.55, rot: Math.PI }, { x: ax + 0.5, z: -0.55, rot: Math.PI }, { x: ax + 1.25, z: -1.45, rot: -Math.PI / 2 }];
     const bx = x1 - 1.55;
     const board = qaBoard(rg, S, bx, -1.75, 0, accent);
     colliders.push([bx - 0.85, bx + 0.85, -2.0, -1.5]);
     const test = [{ x: bx - 0.35, z: -0.8, rot: Math.PI }, { x: bx + 0.45, z: -0.75, rot: Math.PI }, { x: bx - 1.05, z: -0.9, rot: Math.PI * 0.85 }];
-    plant(rg, S, x0 + 0.55 + (k === 0 ? WT : 0), CORR_Z - 0.5, 1.1, ri);
-    tallPlant(rg, S, x1 - 0.5 - (k === n - 1 ? WT : 0), CORR_Z - 0.55, ri);
+    if (!studio) {
+      plant(rg, S, x0 + 0.55 + (k === 0 ? WT : 0), CORR_Z - 0.5, 1.1, ri);
+      tallPlant(rg, S, x1 - 0.5 - (k === n - 1 ? WT : 0), CORR_Z - 0.55, ri);
+    }
     // sign above the door (corridor side)
-    const name = room ? room.name : t("Free room");
-    const sub = room ? (room._dim ? t("not in this recording") : room.branch ? `⎇ ${room.branch}` : "") : t("no project");
+    const name = room ? room.name : studio ? t("Free studio") : t("Free room");
+    const sub = room ? (room._dim ? t("not in this recording") : studio ? t("Music studio") : room.branch ? `⎇ ${room.branch}` : "") : t("no project");
     signPlane(g, S0, signTex(trunc(name, 24), trunc(sub, 36), accent), 2.3, 0.54, cx, 2.18, CORR_Z + 0.05);
     // glowing edge around the room floor: only lit when there is real work going on
     const edgeM = S0.own(new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
@@ -537,7 +544,7 @@ function projectRooms(g, S0, floorIdx, list, startIdx, minDesks, out, colliders,
     const halo = glowSprite(accent, 8, 0); halo.scale.set(9, 5, 1); halo.position.set(cx, 1.0, -4.6); rg.add(halo);
     const ln = { xl: cx, zAisle: -3.25, zFront: CORR_Z - 0.85 };
     out.push({
-      i: ri, room, floor: floorIdx, x0, x1, cx, z0, z1, accent, desks, read, test, board, lane: ln,
+      i: ri, room, studio: gear, floor: floorIdx, x0, x1, cx, z0, z1, accent, desks, read, test, board, lane: ln,
       door: { x: cx, z: CORR_Z + 0.75 }, inner: { x: cx, z: CORR_Z - 0.7 }, floorMesh: fl, group: rg, edgeM, halo, glow: 0,
       label: new THREE.Vector3(cx, 2.95, CORR_Z),
     });
@@ -818,7 +825,7 @@ function grounds(g, S) {
   rbox(g, BW - 1.4, 0.04, 5, S.get("#475569", { rough: 0.9 }), OX, -0.31, 23.5, { r: 0.2, cast: false });
   for (let i = 0; i < 13; i++) rbox(g, 2.2, 0.01, 0.18, S.get("#F8FAFC"), -29 + i * 5.8, -0.27, 23.5, { r: 0.05, cast: false });
   // trees
-  const trees = [[-24, -12], [-19, -4], [-26, 2], [24, -15], [32, -17], [41, -14], [44, -4], [43, 5], [-18, 14], [-25, 17], [16, 17], [27, 18], [38, 16], [45, 18], [-6, -19], [7, -19], [16, -18]];
+  const trees = [[-24, -12], [-19, -4], [-26, 2], [24, -15], [32, -17], [41, -14], [44, -4], [43, 5], [-18, 14], [-25, 17], [41, 15], [45, 18], [-6, -19], [7, -19], [16, -18]];
   trees.forEach(([x, z], i) => tree(g, S, x, z, 0.85 + (i % 3) * 0.2, i));
   // benches + lamp posts along the path
   for (const z of [10, 15]) { lampPost(g, S, -13.4, z); lampPost(g, S, -6.2, z); }
@@ -830,7 +837,7 @@ function grounds(g, S) {
 // Street life: flower beds, hedges, parked cars and a bike rack. Decoration only.
 function outdoors(g, S) {
   const petals = ["#F97316", "#FDE047", "#F472B6", "#FFFFFF", "#A78BFA"].map((c) => S.get(c, { rough: 0.8 })), leaf = S.get("#3F8F52", { rough: 0.9 });
-  for (const [x, z, n] of [[-15.5, 8.2, 9], [-4.2, 8.2, 9], [16, 12.6, 14], [-14.4, 12, 7]]) {
+  for (const [x, z, n] of [[-15.5, 8.2, 9], [-4.2, 8.2, 9], [11, 13.2, 14], [-14.4, 12, 7]]) {
     rbox(g, n * 0.42 + 0.4, 0.22, 1.0, S.get("#7A5A43", { rough: 1 }), x, -0.3, z, { r: 0.06 });
     for (let i = 0; i < n * 3; i++) {
       const fx = x + ((i % n) - (n - 1) / 2) * 0.42 + Math.sin(i * 9.1) * 0.08, fz = z + (Math.floor(i / n) - 1) * 0.28, y = 0.1 + (i * 7 % 5) * 0.03;
@@ -885,77 +892,91 @@ function canopy(g, S) {
 }
 
 // ------------------------------------------------------------------ main assembly
-export function buildOffice({ rooms, bots, minDesks = 1, dimBots = false, warTex }) {
+// Which floors are needed? Four rooms per floor, always with the roof terrace at the top.
+// Music studios get floors of their own above the offices; when the top row is full, the War Room goes on top.
+export function floorPlan(offices, studios) {
+  const plan = [{ key: "ground", kind: "ground" }], full = (list) => list.concat(Array((4 - list.length % 4) % 4).fill(null));
+  const stack = (list, studio, base, last) => {
+    for (let i = 0; i < list.length; i += 4) {
+      const part = list.slice(i, i + 4), mixed = last && part.length < 4;
+      plan.push({ key: (studio ? "studio-" : "office-") + i / 4, kind: mixed ? "mixed" : "projects", studio, list: part, start: base + i, base, xT: mixed ? -W / 2 + part.length * W / 4 : null });
+    }
+  };
+  const music = studios.length > 0, low = music ? full(offices) : offices;
+  stack(low, false, 0, !music);
+  if (music) stack(studios, true, offices.length, true);
+  if (plan[plan.length - 1].kind === "projects") plan.push({ key: "war", kind: "war", xT: 4.5 });
+  return plan;
+}
+
+export function buildOffice({ rooms, studios = [], bots, minDesks = 1, dimBots = false, warTex }) {
   const root = new THREE.Group();
   const scopes = [];
   const mk = (name) => { const s = new MatScope(name); s.dimScope = new MatScope(name + "-dim", { dim: true }); scopes.push(s, s.dimScope); return s; };
   const SG = mk("grounds");
   const outside = new THREE.Group(); root.add(outside);
   grounds(outside, SG); bakeStatic(outside);
-  // 2nd floor: War Room with terrace, or 2 to 3 extra project rooms with terrace; the terrace only gives way at 8 projects
-  const extra = rooms.length > 4 ? Math.max(2, rooms.length - 4) : 0, projectFloors = extra ? 2 : 1;
-  const topT = extra >= 4 ? null : extra ? -W / 2 + extra * W / 4 : 4.5;
   const floors = [];
   const allRooms = [];
-  for (let i = 0; i < 3; i++) {
+  floorPlan(rooms, studios).forEach((F, i) => {
     const S = mk("floor" + i);
-    const g = new THREE.Group(); g.name = FLOOR_NAMES[i];
+    const g = new THREE.Group(); g.name = floorName(i);
     const content = new THREE.Group(); g.add(content);
     const agents = new THREE.Group(); g.add(agents);
     const colliders = [];
-    const out = {};
+    const out = {}, xT = F.xT ?? null;
     let walls;
-    if (i === 0) {
+    if (F.kind === "ground") {
       walls = shell(content, S, i, { door: [-11.15, -8.45], sideDoor: [2.9, 4.7] });
       canopy(content, S);
       groundFloor(content, S, bots, out, colliders, dimBots);
       out.garden = buildGarden(content, S, colliders);
-      glassLift(content, S, colliders);
       colliders.push([W / 2 - 0.3, W / 2 + 0.1, -D / 2, 2.9], [W / 2 - 0.3, W / 2 + 0.1, 4.7, D / 2 + 3]);
-      liftCore(content, S, colliders, i);
-    } else if (i === 1 || projectFloors === 2) {
-      const xT = i === 2 ? topT : null;
+    } else if (F.kind === "war") {
       walls = shell(content, S, i, { terraceFrom: xT });
-      const list = rooms.slice((i - 1) * 4, i * 4);
-      projectRooms(content, S, i, list, (i - 1) * 4, minDesks, allRooms, colliders, xT == null ? 4 : extra);
+      warRoomFloor(content, S, out, colliders, warTex);
+    } else {
+      walls = shell(content, S, i, { terraceFrom: xT });
+      projectRooms(content, S, i, F.list, F.start, minDesks, allRooms, colliders, F.list.length, F);
       if (xT != null) {
         floorSurface(content, S, -W / 2 + WT, xT, CORR_Z, D / 2 - 0.08, textures().planks, "#FFFFFF", 2.4, 0.004);
         terrace(content, S, out, colliders, xT);
       }
-      liftCore(content, S, colliders, i);
       corridorDecor(content, S, colliders, xT ?? undefined);
-      glassLift(content, S, colliders);
-    } else {
-      walls = shell(content, S, i, { terraceFrom: topT });
-      warRoomFloor(content, S, out, colliders, warTex);
-      glassLift(content, S, colliders);
-      liftCore(content, S, colliders, i);
     }
-    const kind = i === 0 ? "ground" : (i === 1 || extra >= 4) ? "projects" : extra ? "mixed" : "war";
+    glassLift(content, S, colliders);
+    liftCore(content, S, colliders, i);
     floors.push({
-      index: i, name: FLOOR_NAMES[i], kind, xT: i === 2 ? topT : null, group: g, content, agents, scope: S, walls, colliders, out,
+      index: i, key: F.key, name: floorName(i), kind: F.kind, studio: !!F.studio, xT, group: g, content, agents, scope: S, walls, colliders, out,
       start: i === 0 ? { x: -9.8, z: 5.6, yaw: 0 } : { x: -8.2, z: 5.9, yaw: -0.35 },
       cur: { y: i * FH, z: 0, vis: 1, lift: 0 },
     });
     root.add(g);
-  }
-  const SR = mk("roof");
+  });
+  const SR = mk("roof"), top = floors[floors.length - 1];
   for (const f of floors) {
-    if (f.index > 0) stairWell(f.content, f.scope);
     const hw = STAIR.w / 2 + 0.1;
-    if (f.index > 0) f.colliders.push([STAIR.x0 - 3.8, STAIR.x0, STAIR.zb - hw, STAIR.zb + hw]);
-    if (f.index < 2) f.colliders.push([STAIR.xl, STAIR.x0, STAIR.za - hw, STAIR.za + hw], [STAIR.xl, STAIR.x1 + 1.5, STAIR.zb - hw, STAIR.zb + hw]);
+    if (f.index > 0) { stairWell(f.content, f.scope); f.colliders.push([STAIR.x0 - 3.8, STAIR.x0, STAIR.zb - hw, STAIR.zb + hw]); }
+    if (f !== top) f.colliders.push([STAIR.xl, STAIR.x0, STAIR.za - hw, STAIR.za + hw], [STAIR.xl, STAIR.x1 + 1.5, STAIR.zb - hw, STAIR.zb + hw]);
   }
   const connect = buildConnect(floors, mk("connect"));
   root.add(connect.group);
   const roofG = new THREE.Group(); roofG.name = "Roof";
   const roofOut = roofTop(roofG, SR);
   root.add(roofG);
-  // all meshes in content
   const pickables = [];
-  for (const f of floors) f.content.traverse((o) => { if (o.userData.pick) pickables.push(o); });
+  for (const f of floors) {
+    f.content.traverse((o) => { if (o.userData.pick) { o.userData.dyn = true; o.userData.floor = f.index; pickables.push(o); } });
+    // merge everything that stands still per material: that saves most of the work when there are many floors
+    for (const w of Object.values(f.walls)) { bakeStatic(w.upper); w.upper.userData.dyn = true; }
+    for (const s of f.out.ground?.steam || []) s.userData.dyn = true;
+    bakeStatic(f.content);
+  }
+  bakeStatic(roofG);
+  for (const R of allRooms) for (const d of R.desks) d.monitor.scope = floors[R.floor].scope;
+  for (const s of [...floors[0].out.ground.slots, ...(floors[0].out.ground.dirSlot ? [floors[0].out.ground.dirSlot] : [])]) for (const m of s.monitors || [s.monitor]) m.scope = floors[0].scope;
   return {
-    root, floors, connect, rooms: allRooms, ground: floors[0].out.ground, war: floors[2].out.war, garden: floors[0].out.garden, terraceLabel: floors[2].out.terraceLabel, seats: [...floors[0].out.garden.seats, ...indoorSeats(floors)], projectFloors,
+    root, floors, top, connect, rooms: allRooms, ground: floors[0].out.ground, war: top.out.war, garden: floors[0].out.garden, terraceLabel: top.out.terraceLabel, seats: [...floors[0].out.garden.seats, ...indoorSeats(floors)],
     roof: { group: roofG, scope: SR, sign: roofOut.sign, cur: { vis: 0, lift: 6 } }, pickables, scopes,
     dispose() {
       root.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); if (o.material?.map && !o.material.map.userData?.shared) { /* textures per build */ } });

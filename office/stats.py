@@ -20,10 +20,13 @@ import time
 from datetime import timedelta
 
 from . import gitinfo
+from .cloudhours import CloudBook
 from .config import helper_name, ignored
 from .costs import CostDesk
 from .events import parse_ts
 from .hours import HourBook, log_id, midnight
+from .i18n import t as t_
+from .names import word_in
 from .usage import UsageBook
 
 SLOT = 300
@@ -186,9 +189,10 @@ def save_json(path: str, data: dict):
 
 
 class Stats:
-    def __init__(self, cfg, discover, project_key, project_name, project_id):
+    def __init__(self, cfg, discover, project_key, project_name, project_id, folder_name=None, names=None):
         self.cfg, self.discover = cfg, discover
         self.project_key, self.project_name, self.project_id = project_key, project_name, project_id
+        self.folder_name, self.own = folder_name or project_name, names      # we match on the folder and show your own name
         self.path, self.parts_path = cfg.get("stats_file") or "", cfg.get("categories_file") or ""
         saved = load_json(self.path) if self.path else {}
         self.files, self.cloud = saved.get("files", {}), saved.get("cloud", {})
@@ -198,6 +202,7 @@ class Stats:
         self.book = HourBook(cfg.get("hours_dir") or "", load_json, save_json)
         self.usage = UsageBook(cfg.get("hours_dir") or "")
         self.costs = CostDesk(cfg.get("hours_dir") or "", self.book, self.usage, project_id, project_name, load_json, save_json, cfg.get("currency") or "EUR", helper=lambda k: helper_name(cfg, k))
+        self.clouds = CloudBook(cfg.get("hours_dir") or "", cfg, project_id, load_json, save_json)
         self.ready, self.result = False, None
 
     # ---- categories (clients, internal, ...)
@@ -208,10 +213,10 @@ class Stats:
         pid = self.project_id(key)
         if self.chosen.get(pid) in self.parts():
             return self.chosen[pid]
-        name = self.project_name(key).lower()
-        for part, words in (self.cfg.get("categories") or {}).items():
-            if any(re.search(r"(?<![a-z])" + re.escape(str(w).lower()), name) for w in words):
-                return part
+        for name in dict.fromkeys((self.folder_name(key), self.project_name(key))):
+            for part, words in (self.cfg.get("categories") or {}).items():
+                if any(word_in(str(w), name) for w in words):
+                    return part
         return OTHER
 
     def choose(self, pid: str, part: str) -> bool:
@@ -249,8 +254,9 @@ class Stats:
         """Cloud work leaves no log on this computer; we count what we see while the office is running."""
         with self.lock:
             for a in agents:
-                if a["status"] == "active" and a.get("project_name"):
-                    slots = self.cloud.setdefault("cloud:" + a["project_name"].lower(), {"name": a["project_name"], "slots": []})["slots"]
+                name = a.get("reported") or a.get("project_name")
+                if a["status"] == "active" and name:
+                    slots = self.cloud.setdefault("cloud:" + name.lower(), {"name": name, "slots": []})["slots"]
                     s = f"{int(now // SLOT)}|{a['id'][-24:]}"
                     if s not in slots[-60:]:
                         slots.append(s)
@@ -289,6 +295,7 @@ class Stats:
             self.count_usage(f, new)
         self._try(self.usage.done, now)
         self.book.first_run_done(now)
+        self._try(self.clouds.fetch)
         self.book.refill = False
         self.book.save()
         self._try(self.costs.diary, now)
@@ -341,13 +348,40 @@ class Stats:
         return out
 
     def hours(self, first, last, picked) -> dict:
-        """Hours overview for a client; cloud work is not included, but it is mentioned."""
+        """Hours overview for a client; reported cloud work stands apart and never ends up in the measured hours."""
         out = self.book.report(first, last, picked, self.project_id, self.project_name)
         lo, hi = midnight(first), midnight(last + timedelta(1))
         with self.lock:
             seen = {c["name"].lower(): sum(SLOT // 60 for s in c["slots"] if lo <= int(s.split("|")[0]) * SLOT < hi) for c in self.cloud.values()}
+        with self.book.lock:
+            spent: dict = {}
+            for e in self.book.logs.values():
+                spent[e["k"]] = spent.get(e["k"], 0) + sum(b - a for a, b in e["iv"])
+        keys = sorted(k for k, ms in spent.items() if ms >= 60000)      # only projects with real hours
+        names, folders = ({self.project_id(k): f(k) for k in keys} for f in (self.project_name, self.folder_name))
+        # cloud work reports the name of the folder; only if that does not match, the name you gave counts. With two equal names: the one with most hours
+        known: dict = {}
+        for called in (names, folders):
+            known.update({n.lower(): i for i, n in called.items()})
+            known.update({called[p["id"]].lower(): p["id"] for p in reversed(out["projects"]) if p["id"] in called})
+        groups = self.clouds.report(lo, hi, known)
+        mine = dict(self.own.names) if self.own else {}
+        have = {p["id"] for p in out["projects"]}
+        for g in groups:
+            if g["project"] and g["project"] not in have:     # only cloud work here: can be ticked, with zero measured hours
+                have.add(g["project"])
+                out["projects"].append({"id": g["project"], "name": names.get(g["project"]) or mine.get(g["project"]) or g["name"], "path": t_("only in the cloud in this period"),
+                                        "minutes": 0, "own": 0, "sessions": 0})
+        shown = {**mine, **names}
+        for g in groups:
+            if g["project"] and not g["chosen"]:
+                g["name"] = shown.get(g["project"], g["name"])
         for p in out["projects"]:
-            p["cloud"] = seen.get(p["name"].lower(), 0)
+            p["cloud"] = sum(g["minutes"] for g in groups if g["project"] == p["id"])
+            p["seen"] = seen.get(folders.get(p["id"], p["name"]).lower(), 0) if self.clouds.since is None else 0
+        since = self.clouds.since
+        out["cloud"] = {"state": self.clouds.state, "since": time.strftime("%Y-%m-%d", time.localtime(since / 1000)) if since else None, "groups": groups,
+                        "targets": sorted(({"id": i, "name": n} for i, n in names.items()), key=lambda x: x["name"].lower())}
         out["ready"] = self.ready
         return out
 
@@ -361,7 +395,9 @@ class Stats:
 
         def row(key, name=None):
             if key not in rows:
-                rows[key] = {"id": self.project_id(key), "name": name or self.project_name(key), "part": self.part_of(key) if name is None else self._cloud_part(name),
+                own = self.own.own(key) if self.own else ""
+                rows[key] = {"id": self.project_id(key), "name": own or name or self.project_name(key), "folder": name or self.folder_name(key),
+                             "own": bool(own), "space": self.own.space(key) if self.own else "", "part": self.part_of(key) if name is None else self._cloud_part(name),
                              **{w: {"hours": 0.0, "sessions": 0, "commits": 0} for w in WINDOWS}}
             return rows[key]
         days = {time.strftime("%Y-%m-%d", time.localtime(now - i * 86400)): {"hours": 0.0, "commits": 0} for i in range(30)}
@@ -378,7 +414,7 @@ class Stats:
                 if d in days:
                     days[d]["hours"] += SLOT / 3600
         with self.lock:
-            names = {}
+            names, called = {}, {}
             for path, rec in self.files.items():
                 if ignored(self.cfg, rec.get("cwd")):
                     continue
@@ -390,9 +426,11 @@ class Stats:
                     busy.update(rec["slots"])
                     for w, span in WINDOWS.items():
                         local[w] += sum(1 for s in rec["slots"] if (s + 1) * SLOT > now - span) * SLOT / 3600
-                    names[self.project_name(rec["key"]).lower()] = rec["key"]
+                    names[self.folder_name(rec["key"]).lower()] = rec["key"]
+                    called[self.project_name(rec["key"]).lower()] = rec["key"]
             for key in self.commits:
-                names.setdefault(self.project_name(key).lower(), key)
+                names.setdefault(self.folder_name(key).lower(), key)
+            names = {**called, **names}
             for key, c in self.cloud.items():
                 here = names.get(c["name"].lower())
                 by_agent: dict = {}

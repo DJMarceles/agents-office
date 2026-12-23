@@ -58,6 +58,7 @@ const cached = (key, fn) => { let g = geoCache.get(key); if (!g) { g = fn(); g.u
 
 // Rounded box: every edge rounded (extrude with bevel), centred on the origin.
 export function rboxGeo(w, h, d, r = 0.04) {
+  if (r <= 0.006 || Math.min(w, h, d) <= 0.03) return boxGeo(w, h, d);   // edges this small are invisible, and they cost a lot of work
   r = Math.max(0.002, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
   const key = `rb${w.toFixed(3)}|${h.toFixed(3)}|${d.toFixed(3)}|${r.toFixed(3)}`;
   return cached(key, () => {

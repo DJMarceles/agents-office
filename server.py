@@ -88,7 +88,7 @@ def make_handler(cfg, builder: StateBuilder):
             if cfg.get("verbose"):
                 sys.stderr.write("[office] " + fmt % args + "\n")
 
-        def _send(self, code, body: bytes, ctype="application/json; charset=utf-8", extra=None):
+        def _send(self, code, body: bytes, ctype="application/json; charset=utf-8"):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
@@ -96,8 +96,6 @@ def make_handler(cfg, builder: StateBuilder):
             self._guard_headers()
             if self.close_connection:
                 self.send_header("Connection", "close")
-            for k, v in (extra or {}).items():
-                self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
@@ -180,7 +178,7 @@ def make_handler(cfg, builder: StateBuilder):
                     pass
 
         def do_POST(self):
-            """Only: put a project in a category, choose an assumption, ask for hours, or bring a window to the front. Other websites in your browser may not do this."""
+            """Only: name a project, put it in a category or a kind of space, choose an assumption, ask for hours, or bring a window to the front. Other websites in your browser may not do this."""
             # One POST per connection. Otherwise a website could hide a second request in the part of the body that we do not read,
             # and write the Host and Origin of that one itself.
             self.close_connection = True
@@ -205,6 +203,13 @@ def make_handler(cfg, builder: StateBuilder):
                     return self._json({"ok": False, "text": str(exc)})
             if self.path == "/api/connections":   # secret links per bot: only for the office itself, never in /api/state
                 return self._json({"bots": external.bot_links(cfg) if cfg.get("cloud") else []})
+            if self.path == "/api/cloud-link" and builder.stats and isinstance(body, dict):
+                ok = builder.stats.clouds.choose(str(body.get("group")), str(body.get("project") or ""))
+                return self._json({"ok": ok}, 200 if ok else 400)
+            if self.path == "/api/project" and isinstance(body, dict):      # your own name or kind of space
+                keys = set(body) - {"project"}
+                ok = keys in ({"name"}, {"space"}) and builder.change(str(body.get("project")), **{k: body[k] for k in keys})
+                return self._json({"ok": bool(ok), "stats": builder.stats.result if builder.stats else None}, 200 if ok else 400)
             if self.path == "/api/prices" and builder.stats and isinstance(body, dict):   # empty = ask, filled = save
                 ok = not body or builder.stats.costs.save_settings(body)
                 return self._json({"ok": ok, **builder.stats.costs.settings()}, 200 if ok else 400)

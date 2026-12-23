@@ -14,6 +14,7 @@ from .codex import parse_codex
 from .config import ignored
 from .events import iso, last_tool_event, public_events
 from .i18n import t as t_
+from .names import NameBook
 from .redact import home_short, short
 from .tail import cached_parse
 
@@ -108,7 +109,21 @@ def project_key(cwd: str | None) -> str | None:
     return gitinfo.find_root(cwd) or cwd.rstrip("/") or "/"
 
 
-def project_name(path: str) -> str:
+_names: NameBook | None = None      # your own names; set by StateBuilder
+_studio = None                      # does this project belong in the music studio? Set by StateBuilder as well
+
+
+def project_name(path: str, reported: str = "") -> str:
+    """The name you see. reported: what a cloud session called the project."""
+    return (_names.name(path) if _names else "") or reported or folder_name(path)
+
+
+def is_studio(path: str) -> bool:
+    return bool(_studio and _studio(path))
+
+
+def folder_name(path: str) -> str:
+    """The name of the folder. Cloud work and categories are matched on this, so a new name never breaks a link."""
     if path.startswith("cloud:"):
         return path[6:]
     home = os.path.expanduser("~")
@@ -195,15 +210,31 @@ def _last_test(evs):
 
 class StateBuilder:
     def __init__(self, cfg):
+        global _names, _studio
         self.cfg = cfg
+        self.names = _names = NameBook(cfg, project_id)
         self._lock = threading.Lock()
         self._cached = (0.0, None)
         self._keep: dict = {}
         self.priv: dict = {}  # paths and processes behind the ids; never leaves the server
         self._ext = external.External(cfg)
-        self.stats = stats.Stats(cfg, discover_files, project_key, project_name, project_id) if cfg.get("stats") else None
+        self.stats = stats.Stats(cfg, discover_files, project_key, project_name, project_id, folder_name, self.names) if cfg.get("stats") else None
+        _studio = self.studio
         if self.stats:
             self.stats.run()
+
+    def studio(self, key: str) -> bool:
+        return self.names.studio(key, folder_name(key), project_name(key), self.stats.part_of(key) if self.stats else "")
+
+    def change(self, pid: str, name=None, space=None) -> bool:
+        """Keeps your own name or kind of space and shows it everywhere at once."""
+        ok = self.names.set_name(pid, name) if name is not None else self.names.set_space(pid, space)
+        if ok:
+            if self.stats and self.stats.ready:
+                self.stats.summarize()
+            with self._lock:
+                self._cached = (0.0, None)
+        return ok
 
     def get(self, max_age: float = 1.0) -> dict:
         with self._lock:
@@ -211,7 +242,7 @@ class StateBuilder:
             if st is not None and time.time() - t < max_age:
                 return st
             priv: dict = {}
-            st = build_state(self.cfg, keep=self._keep, ext=self._ext.snapshot(), priv=priv)
+            st = build_state(self.cfg, keep=self._keep, ext=self._ext.snapshot(), priv=priv, studio=self.studio)
             self.priv = priv
             if self.stats:
                 self.stats.note_cloud([a for a in st["agents"] if a["place"] == "cloud"], st["now"])
@@ -223,8 +254,10 @@ class StateBuilder:
 ROOMS = "#rooms"  # key in keep: which projects have a room right now
 
 
-def build_state(cfg, now: float | None = None, keep: dict | None = None, ext: dict | None = None, priv: dict | None = None) -> dict:
+def build_state(cfg, now: float | None = None, keep: dict | None = None, ext: dict | None = None, priv: dict | None = None,
+                studio=lambda key: False) -> dict:
     """keep: project -> last time busy; keeps a room open a little longer so the office does not jump around.
+    studio: does this project belong in the music studio?
     ext: snapshot of external.External (Claude Code itself, Codex cloud, cloud agents)."""
     ext = ext or {}
     now = now or time.time()
@@ -346,13 +379,14 @@ def build_state(cfg, now: float | None = None, keep: dict | None = None, ext: di
     by_name = {}
     for p in sorted(projects.values(), key=lambda p: p["last_activity"] or 0):
         by_name[p["name"].lower()] = p
+    by_name.update({folder_name(p["_path"]).lower(): p for p in sorted(projects.values(), key=lambda p: p["last_activity"] or 0)})
     for a in cloud:
         name = a["project_name"] or t_("Cloud work")
         proj = by_name.get(name.lower())
         if proj is None:
             proj = by_name[name.lower()] = ensure_project("cloud:" + name.lower())
-            proj.update(name=name, path=t_("in the cloud"), cloud_only=True)
-        a.update(project=proj["id"], project_name=proj["name"], name=f"{a['name']} · {proj['name']}")
+            proj.update(name=project_name(proj["_path"], name), path=t_("in the cloud"), cloud_only=True)
+        a.update(project=proj["id"], reported=name, project_name=proj["name"], name=f"{a['name']} · {proj['name']}")
         proj["last_activity"] = max(proj["last_activity"] or 0, a["last_t"])
         proj["cloud"] = proj.get("cloud", 0) + (a["status"] == "active")
     agents += cloud
@@ -369,18 +403,23 @@ def build_state(cfg, now: float | None = None, keep: dict | None = None, ext: di
     for pid in [k for k, t in keep.items() if k != ROOMS and now - t > float(cfg.get("room_keep_seconds", 600))]:
         del keep[pid]
 
-    # Rooms: every busy project first, then recent ones. At least four, more only when needed.
+    for path, p in projects.items():
+        p["studio"] = bool(studio(path))
+
+    # Rooms: every project that is busy or just was, however many there are; the building grows along. Quiet projects fill up
+    # the first four offices, and the music project used last always keeps a studio.
     def busy(p):
         return p["active"] + p["waiting"] > 0
     # A project that has a room and is still busy keeps it, even when the office fills up.
     held = keep.get(ROOMS, ())
     ranked = sorted(projects.values(), key=lambda p: (p["active"] > 0, busy(p), p["id"] in keep, p["id"] in held,
                                                       p["agents"] > 0, p["last_activity"] or 0), reverse=True)
-    needed = sum(1 for p in ranked if busy(p) or p["id"] in keep)
-    count = min(int(cfg.get("max_rooms", 8)), max(4, needed))
-    if count == 8 and not busy(ranked[7]):
-        count = 7               # the roof terrace only makes way when an eighth project is really busy right now
-    rooms = ranked[:count]
+    limit = max(8, int(cfg.get("max_projects", 40)))
+    needed = [p for p in ranked if busy(p) or p["id"] in keep][:limit]
+    rooms = list(needed)
+    for kind, least in ((False, 4), (True, 1)):
+        have = sum(1 for p in needed if p["studio"] == kind)
+        rooms += [p for p in ranked if p["studio"] == kind and p not in needed][:max(0, min(least - have, limit - len(rooms)))]
     room_ids = {p["id"] for p in rooms}
     keep[ROOMS] = room_ids
     infos = gitinfo.repo_infos(p["_path"] for p in rooms if os.path.exists(os.path.join(p["_path"], ".git")))
@@ -453,7 +492,8 @@ def build_state(cfg, now: float | None = None, keep: dict | None = None, ext: di
         "active": sum(1 for a in busy_all if a["status"] == "active"),
         "waiting": sum(1 for a in busy_all if a["status"] == "waiting"),
         "idle": sum(1 for a in shown + bot_agents if a["status"] == "idle"),
-        "projects": len(rooms), "projects_active": sum(1 for p in projects.values() if p["active"]),
+        "projects": len(rooms), "projects_without_room": sum(1 for p in projects.values() if busy(p) and p["id"] not in room_ids),
+        "projects_active": sum(1 for p in projects.values() if p["active"]),
         "bots": len(bot_agents), "hidden": hidden, "hidden_busy": len(offstage),
         "processes": len(live), "cloud_active": sum(1 for a in cloud if a["status"] == "active"),
     }

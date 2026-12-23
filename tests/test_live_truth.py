@@ -157,13 +157,22 @@ def test_process_started_later_is_not_proof(world):
     assert world.agent("s1")["status"] == "idle"
 
 
-def test_all_busy_projects_get_a_room_and_none_is_lost(world):
-    for i in range(10):
+def test_every_busy_project_gets_a_room_of_its_own_even_with_25(world):
+    for i in range(25):
         world.write(f"-w-p{i}/s{i}.jsonl", [user(f"s{i}", f"/w/p{i}", 30), tool(f"s{i}", f"/w/p{i}", 20, "t")])
     st = world.state()
-    assert len(st["rooms"]) == 8 and st["counts"]["active"] == 10 and st["counts"]["hidden_busy"] == 2
+    assert len(st["rooms"]) == len({r["id"] for r in st["rooms"]}) == 25 and st["counts"]["active"] == 25
+    assert {a["project"] for a in st["agents"] if a["status"] == "active"} == {r["id"] for r in st["rooms"]}
+    assert st["counts"]["hidden_busy"] == st["counts"]["projects_without_room"] == 0 and not st["offstage"]
+
+
+def test_above_the_limit_the_office_says_what_does_not_fit(world):
+    for i in range(14):
+        world.write(f"-w-p{i}/s{i}.jsonl", [user(f"s{i}", f"/w/p{i}", 30), tool(f"s{i}", f"/w/p{i}", 20, "t")])
+    st = world.state(max_projects=12)
+    assert len(st["rooms"]) == 12 and st["counts"]["active"] == 14 and st["counts"]["projects_without_room"] == 2
     assert len(st["offstage"]) == 2 and all(a["status"] == "active" and a["project_name"] for a in st["offstage"])
-    assert sum(1 for b in st["board"] if b["active"]) == 10 and sum(1 for b in st["board"] if b["active"] and not b["room"]) == 2
+    assert sum(1 for b in st["board"] if b["active"]) == 14 and sum(1 for b in st["board"] if b["active"] and not b["room"]) == 2
 
 
 def test_busy_project_beats_recent_idle_ones(world):
@@ -243,9 +252,8 @@ def test_state_is_fast_with_many_logs(world):
 
 
 def test_busy_project_keeps_its_room_when_office_is_full(world):
-    keep = {}
-    cfg = dict(world.cfg, max_rooms=4)
-    for i in range(4):
+    keep, cfg = {}, dict(world.cfg, max_projects=8)
+    for i in range(8):
         world.write(f"-w-p{i}/s{i}.jsonl", [user(f"s{i}", f"/w/p{i}", 60), tool(f"s{i}", f"/w/p{i}", 50, "t")])
     first = {r["name"] for r in build_state(cfg, now=NOW, keep=keep)["rooms"]}
     world.write("-w-new/n.jsonl", [user("n", "/w/new", 3), tool("n", "/w/new", 1, "t")])
@@ -255,11 +263,21 @@ def test_busy_project_keeps_its_room_when_office_is_full(world):
     assert next(b for b in st["board"] if b["name"] == "new")["active"] == 1
 
 
-def test_roof_terrace_only_makes_way_for_a_really_busy_eighth_project(world):
+def test_a_room_stays_when_a_project_stops_for_a_moment(world):
     keep = {}
-    for i in range(8):
-        world.write(f"-w-p{i}/s{i}.jsonl", [user(f"s{i}", f"/w/p{i}", 60), tool(f"s{i}", f"/w/p{i}", 50 + i, "t")])
-    assert len(build_state(world.cfg, now=NOW, keep=keep)["rooms"]) == 8
+    for i in range(9):
+        world.write(f"-w-p{i}/s{i}.jsonl", [user(f"s{i}", f"/w/p{i}", 60), tool(f"s{i}", f"/w/p{i}", 50, "t")])
+    assert len(build_state(world.cfg, now=NOW, keep=keep)["rooms"]) == 9
     world.write("-w-p7/s7.jsonl", [user("s7", "/w/p7", 2000), say("s7", "/w/p7", 1900)])
     state._scan_cache.clear()
-    assert len(build_state(world.cfg, now=NOW, keep=keep)["rooms"]) == 7
+    assert "p7" in {r["name"] for r in build_state(world.cfg, now=NOW + 60, keep=keep)["rooms"]}
+    state._scan_cache.clear()
+    assert "p7" not in {r["name"] for r in build_state(world.cfg, now=NOW + 700, keep=keep)["rooms"]}
+
+
+def test_a_music_project_gets_a_studio_and_takes_no_office(world):
+    for i in range(5):
+        world.write(f"-w-p{i}/s{i}.jsonl", [user(f"s{i}", f"/w/p{i}", 90000), say(f"s{i}", f"/w/p{i}", 80000 + i)])
+    world.write("-w-podcast/m.jsonl", [user("m", "/w/podcast", 80500), say("m", "/w/podcast", 80400)])
+    rooms = build_state(dict(world.cfg, visible_hours=48), now=NOW, studio=lambda k: k.endswith("podcast"))["rooms"]
+    assert [r["name"] for r in rooms if r["studio"]] == ["podcast"] and sum(1 for r in rooms if not r["studio"]) == 4

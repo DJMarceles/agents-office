@@ -35,8 +35,11 @@ Would you rather have your AI agent do this? Give it the text in [docs/install-w
 | | |
 |---|---|
 | **Live overview** | Who is working, who is waiting for you and who is idle, per project. Click an agent for the evidence: log file, process, last steps. |
+| **A room for every project** | The building grows with your work: extra floors appear by themselves, up to 40 projects. Music and podcast projects sit in their own studio. |
+| **Your own names** | Give a project the name you use. It shows everywhere, and the hours stay with the folder. Names from the Codex app appear by themselves. |
 | **Hours per client** | Tick projects, pick a period, fill in a rate. Save as PDF or CSV. |
 | **Costs and profit** | Tokens per model, what they are worth at the official price of that day, and the lowest rate per agent hour that still leaves your margin. For your eyes only: amounts never end up in the client document. |
+| **Cloud hours** | With your own relay, work by Claude Code in the cloud gets a line of its own next to the measured hours. Never added up silently. |
 | **Diary** | Every day the office writes hours, models and tokens per project to a CSV file, so you can always look back. |
 | **Time savings** | How long the same work would take by hand, compared with the time you spent yourself. Measured and assumed numbers are kept apart. |
 | **Replay** | Play back recent sessions, one at a time or all at once. |
@@ -52,7 +55,7 @@ The thinking behind it, with what every number does and does not prove, is in **
 
 ## What is proven and what is not
 
-This is version 0.10. The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
+This is version 0.11; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
 
 - live status (working, waiting, idle)
 - hours and time savings
@@ -61,7 +64,8 @@ This is version 0.10. The automated tests and the sample data work on macOS and 
 These have not been tried with real work at all:
 
 - the buttons that open a window or session (macOS only)
-- cloud agents and bots
+- cloud agents, cloud hours and bots
+- a building with dozens of projects: it has been tested with sample projects, but not how smoothly it runs on an older computer
 
 Check a day you remember well before you rely on the hours, and compare the tokens with the usage page of your provider. The log formats of Claude Code and Codex are not a fixed standard; an update of those tools can break something here.
 
@@ -87,11 +91,19 @@ What it reads, keeps and sends is listed in [SECURITY.md](SECURITY.md).
 | `timezone`, `currency`, `vat_percent` | for times and amounts; exchange rates are built in for EUR and USD, for other currencies you fill in the rate yourself |
 | `project_dirs` | folders with your git projects |
 | `categories` | groups by words in the project name, such as `{"Clients": ["acme"]}` |
+| `studio_words` | projects with these words in the name go to the music studio; you can also choose the space per project |
+| `max_projects` | most rooms the building draws at once; default 40 |
 | `port` | default 8765 |
 | `claude_cli`, `codex_cloud` | also ask the Claude or Codex command line tool for status; off by default |
-| `cloud` | show agents from your own relay; off by default |
+| `cloud` | show agents and hours from your own relay; off by default |
 
-**Back up `data/hours/`.** Claude Code deletes its logs after 30 days by default. After that, this folder is the only place where those hours and tokens still exist. Start the office at least once every four weeks, otherwise there will be gaps.
+**Back up `data/hours/`.** Claude Code deletes its logs after 30 days by default. After that, this folder is the only place where those hours, tokens and project names still exist. Start the office at least once every four weeks, otherwise there will be gaps.
+
+Breaks are decoration. The garden has a gym and a yoga space, the roof has a terrace; agents without work go there. The office says so, and the state itself (working, waiting, idle) is measured.
+
+**Name a project** in its room (click the room) or in the company overview under *Per project*. Claude does not keep a changed project name on your computer, so that one you type here yourself. Leave the name empty to go back to the automatic one.
+
+**Update to a newer version** with `git pull`, and start the office again. Your settings and `data/` stay as they are.
 
 ## Tokens, prices and the diary
 

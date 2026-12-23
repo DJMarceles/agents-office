@@ -43,7 +43,7 @@ export function createSky({ scene, stage, renderer, hemi, sun, fill }) {
   scene.add(clouds);
   apply();
   return {
-    hour, dark: () => dark,
+    hour, dark: () => dark, fit: (more) => clouds.position.set(0, more * 4.5, -more * 7),
     update(t, dt) { for (const c of clouds.children) { c.position.x += c.userData.v * dt; if (c.position.x > 62) c.position.x = -48; } if (t > next) { next = t + 30; apply(); } },
   };
 }
