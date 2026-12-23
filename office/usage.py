@@ -18,10 +18,11 @@ import threading
 import time
 
 from .events import parse_ts
-from .hours import log_id
+from .hours import CLAUDE_KEEPS, log_id
 
 RAW_DAYS = 62
 WAIT = 10                           # seconds to wait when a second office is just writing
+RETRY = 60                          # seconds before a book that would not open is tried again
 GAP = 28 * 86400                    # off for longer than this: Claude Code may have deleted logs in the meantime
 _CHUNK = 4 << 20
 COUNTS = ("input", "output", "read", "write5", "write60")   # input without cache, output, cache read, cache write short and long
@@ -93,8 +94,11 @@ def codex_answer(o: dict, st: dict, name: str, t: float):
         c = _codex_counts(p["usage"])
         if old or not any(c):
             return None
+        # if this answer was already counted from a token_count line just before it, it keeps that number
+        before = st.pop("counted", None) if not st.get("record") else None
         st["record"] = True
-        return f"x|{p.get('response_id') or name + str(t)}", str(p.get("model") or st.get("model") or "unknown"), st.get("fast", 0), c
+        who = before[0] if before and before[1] == list(c) else f"x|{p.get('response_id') or name + str(t)}"
+        return who, str(p.get("model") or st.get("model") or "unknown"), st.get("fast", 0), c
     if kind == "event_msg" and p.get("type") == "token_count" and isinstance(p.get("info"), dict):
         info = p["info"]
         total = info.get("total_token_usage") if isinstance(info.get("total_token_usage"), dict) else None
@@ -107,7 +111,10 @@ def codex_answer(o: dict, st: dict, name: str, t: float):
         if last is None and total:
             last = {k: _int(v) - _int((before or {}).get(k)) for k, v in total.items() if type(v) is int}
         c = _codex_counts(last or {})
-        return any(c) and (f"x|{name}|{t}|{mark}", st.get("model") or "unknown", st.get("fast", 0), c) or None
+        if not any(c):
+            return None
+        st["counted"] = [f"x|{name}|{t}|{mark}", list(c)]
+        return st["counted"][0], st.get("model") or "unknown", st.get("fast", 0), c
     return None
 
 
@@ -117,27 +124,40 @@ class UsageBook:
         self.lock = threading.Lock()
         self.db = None
         self.seen: dict = {}      # path -> (size, project), so that unchanged logs cost nothing
-        if not folder:
-            return
-        os.makedirs(folder, exist_ok=True)
+        self.tried = 0.0
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+            self.ready()
+
+    def ready(self) -> bool:
+        """Opens the book; if that fails it is tried again every minute, so that a short lock does not stop the count for weeks."""
+        if self.db or not self.path or time.time() - self.tried < RETRY:
+            return bool(self.db)
+        self.tried = time.time()
         try:
             self._open()
         except sqlite3.OperationalError as exc:     # busy or impossible to open is something else than broken: hands off
             print(f"Usage book cannot be opened right now: {exc}", flush=True)
         except sqlite3.DatabaseError:
             # never write over a damaged book: put it aside and continue from yesterday's copy
-            self.db = None
-            stamp = int(time.time())
-            for end in ("", "-wal", "-shm", "-journal"):
-                if os.path.exists(self.path + end):
-                    os.replace(self.path + end, f"{self.path}.broken-{stamp}{end}")
+            self._aside(self.path)
             if os.path.exists(self.copy):
                 with open(self.copy, "rb") as a, open(self.path, "wb") as b:
                     b.write(a.read())
             try:
                 self._open()
-            except sqlite3.DatabaseError as exc:    # the copy is damaged as well: the office itself must still start
-                print(f"Usage book cannot be opened: {exc}", flush=True)
+            except sqlite3.DatabaseError:           # the copy is damaged as well: start a new book from the logs that are still there
+                self._aside(self.path)
+                self._aside(self.copy)
+                self._open()
+        return bool(self.db)
+
+    @staticmethod
+    def _aside(path: str):
+        stamp = time.time_ns()
+        for end in ("", "-wal", "-shm", "-journal"):
+            if os.path.exists(path + end):
+                os.replace(path + end, f"{path}.broken-{stamp}{end}")
 
     @property
     def copy(self) -> str:
@@ -184,7 +204,7 @@ class UsageBook:
 
     def read(self, f: dict, key: str | None):
         """Reads what was added since last time. Position and counts go into the book together, or neither does."""
-        if not self.db or self.seen.get(f["path"]) == (f["size"], key):
+        if not self.ready() or self.seen.get(f["path"]) == (f["size"], key):
             return
         name = log_id(f["path"])
         with self.lock, self.db:
@@ -226,7 +246,7 @@ class UsageBook:
 
     def done(self, now: float):
         """After every round: clear out separate answers, remember gaps and make a copy once a day."""
-        if not self.db:
+        if not self.ready():
             return
         with self.lock:
             with self.db:
@@ -234,6 +254,13 @@ class UsageBook:
                 if last and now - last > GAP:
                     self.info("gaps", (self.info("gaps") or []) + [[time.strftime("%Y-%m-%d", time.localtime(x)) for x in (last, now - GAP)]])
                 self.info("last", now)
+                since = self.info("since") or {}
+                if len(since) < 2:
+                    # one old log that is still there does not prove that the others were not deleted
+                    for source, day in self._first():
+                        if source not in since:
+                            since[source] = max(day, time.strftime("%Y-%m-%d", time.localtime(now - CLAUDE_KEEPS + 86400))) if source == "claude" else day
+                    self.info("since", since)
                 if self.info("day") == today:
                     return
                 self.info("day", today)
@@ -259,9 +286,11 @@ class UsageBook:
         names = ("day", "log", "k", "source", "model", "fast", "size", "n", *COUNTS)
         return [dict(zip(names, r)) for r in rs]
 
+    def _first(self) -> list:
+        return self.db.execute("select source, min(day) from day join log on log.id = day.log group by source").fetchall()
+
     def status(self) -> dict:
         if not self.db:
             return {}
         with self.lock:
-            since = dict(self.db.execute("select source, min(day) from day join log on log.id = day.log group by source").fetchall())
-            return {"since": since, "last": self.info("last"), "gaps": self.info("gaps") or []}
+            return {"since": self.info("since") or {}, "first": min((d for _, d in self._first()), default=None), "last": self.info("last"), "gaps": self.info("gaps") or []}

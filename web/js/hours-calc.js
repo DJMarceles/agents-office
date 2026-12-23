@@ -18,8 +18,9 @@ export function parseRate(s, comma = COMMA) {
 }
 // Empty = null, nonsense = NaN. A token price such as 1.250 or 1,250 is never read as thousands; an amount of money can be.
 export function readNumber(s, amount, comma = COMMA) {
-  s = String(s ?? "").replace(/[^\d.,-]/g, "");
+  s = String(s ?? "").trim();
   if (!s) return null;
+  s = s.replace(/[\p{Sc}\s]|^[A-Z]{3}|[A-Z]{3}$/gu, "");
   const both = s.includes(",") && s.includes("."), last = Math.max(s.lastIndexOf(","), s.lastIndexOf("."));
   if (both) s = s.slice(0, last).replace(/[.,]/g, "") + "." + s.slice(last + 1);
   else if (amount && (comma ? /^\d{1,3}(\.\d{3})+$/.test(s) : /^\d{1,3}(,\d{3})+$/.test(s))) s = s.replace(/[.,]/g, "");
@@ -58,14 +59,19 @@ const SUM = ["n", "in", "out", "read", "write", "unknown", "api", "paid"];
 export function costSummary(projects, { rate = 0, own = false, ownRate = 0, ownCost = 0, margin = 0, model = "" }) {
   const finish = (l) => {
     l.tokens = l.in + l.out + l.read + l.write;
-    l.perHour = l.minutes ? l.api * 60 / l.minutes : null;                          // cents per agent hour
+    // hours on days without any token count have unknown costs; a few minutes around midnight do not matter
+    if (l.untracked * 20 <= l.minutes) l.untracked = 0;
+    l.incomplete = l.unknown > 0 || l.untracked > 0;
+    l.none = l.incomplete && !l.api;                                                 // nothing known: never show that as zero
+    const counted = l.minutes - l.untracked;
+    l.perHour = counted && !l.none ? l.api * 60 / counted : null;                    // cents per agent hour
     l.floor = l.perHour === null ? null : Math.ceil(l.perHour / (1 - margin / 100) - 1e-9);
     l.marginApi = l.revenue - l.api - l.guide; l.profit = l.revenue - l.paid - l.guide;
     return l;
   };
   const lines = projects.map((p) => {
     const ms = model ? p.models.filter((m) => m.model === model) : p.models;
-    const l = { id: p.id, name: p.name, minutes: model ? Math.round(ms.reduce((s, m) => s + m.minutes, 0)) : p.minutes };
+    const l = { id: p.id, name: p.name, minutes: model ? Math.round(ms.reduce((s, m) => s + m.minutes, 0)) : p.minutes, untracked: model ? 0 : p.untracked || 0 };
     for (const k of SUM) l[k] = ms.reduce((s, m) => s + m[k], 0);
     l.api = cents(l.api); l.paid = cents(l.paid);
     const mine = own && !model;                                                      // guidance cannot be assigned to one model
@@ -74,7 +80,7 @@ export function costSummary(projects, { rate = 0, own = false, ownRate = 0, ownC
     return finish(l);
   }).filter((l) => !model || l.n);
   const total = {};
-  for (const k of ["minutes", "guide", "revenue", ...SUM]) total[k] = lines.reduce((s, l) => s + l[k], 0);
+  for (const k of ["minutes", "untracked", "guide", "revenue", ...SUM]) total[k] = lines.reduce((s, l) => s + l[k], 0);
   return { lines, total: finish(total), models: modelTotals(projects, model) };
 }
 
@@ -93,13 +99,13 @@ export const tokens = (n) => new Intl.NumberFormat(LOCALE, { notation: "compact"
 
 export function costCsv(projects, o, period, paidKnown, comma = COMMA) {
   const { SEP, dec, text } = format(comma), T = (s, v) => text(t(s, v));
-  const sum = costSummary(projects, o), amount = (c) => dec(c / 100), none = (l) => l.unknown && !l.api, unknown = T("unknown");
-  const value = (l) => (none(l) ? unknown : l.unknown ? text(`${amount(l.api)} (${t("incomplete")})`) : amount(l.api));
-  const heads = [T("Input tokens"), T("Output tokens"), T("Cache read"), T("Cache write")];
+  const sum = costSummary(projects, o), amount = (c) => dec(c / 100), unknown = T("unknown");
+  const value = (l) => (l.none ? unknown : l.incomplete ? text(`${amount(l.api)} (${t("incomplete")})`) : amount(l.api));
+  const lost = (l) => l.untracked > 0, heads = [T("Input tokens"), T("Output tokens"), T("Cache read"), T("Cache write")];
   const out = [[T("INTERNAL, not for the client")], [T("Period"), period.from, period.to], [T("Currency"), UI.currency], ...(o.model ? [[T("Model"), text(o.model)]] : []), [],
     [T("Project"), T("Agent minutes"), T("Agent hours"), ...heads, T("Tokens without a price"), T("API value"), T("API value per agent hour"), T("Minimum rate"), T("Revenue"), T("Margin on API value"), T("Actually paid"), T("Profit")]];
-  for (const l of [...sum.lines, { ...sum.total, name: t("Total") }]) out.push([text(l.name), l.minutes, dec(l.minutes / 60), l.in, l.out, l.read, l.write, l.unknown, value(l), l.perHour === null || none(l) ? "" : amount(l.perHour), l.floor === null || none(l) ? "" : amount(l.floor),
-    o.rate ? amount(l.revenue) : "", o.rate && !none(l) ? amount(l.marginApi) : "", paidKnown ? amount(l.paid) : "", paidKnown && o.rate ? amount(l.profit) : ""]);
+  for (const l of [...sum.lines, { ...sum.total, name: t("Total") }]) out.push([text(l.name), l.minutes, dec(l.minutes / 60), l.in, l.out, l.read, l.write, l.unknown, value(l), l.perHour === null ? "" : amount(l.perHour), l.floor === null ? "" : amount(l.floor),
+    o.rate ? amount(l.revenue) : "", o.rate && !l.none ? amount(l.marginApi) : "", paidKnown && !lost(l) ? amount(l.paid) : "", paidKnown && !lost(l) && o.rate ? amount(l.profit) : ""]);
   out.push([], [T("Project"), T("Model"), T("Agent hours (estimated)"), T("Answers"), ...heads, T("API value"), T("Actually paid")]);
   for (const p of projects) for (const m of p.models) if (!o.model || m.model === o.model) out.push([text(p.name), text(m.model), dec(m.minutes / 60), m.n, m.in, m.out, m.read, m.write, m.unknown ? unknown : dec(m.api), paidKnown ? dec(m.paid) : ""]);
   return out.map((r) => r.join(SEP)).join("\r\n") + "\r\n";

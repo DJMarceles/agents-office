@@ -1,6 +1,6 @@
 // Agents Office · Hours overview for a client. The document only contains the projects you ticked.
 import { LOCALE, UI, esc, t, translatePage } from "./i18n.js";
-import { cents, clock, costCsv, csv, modelTotals, money, parseRate, summary, tokens } from "./hours-calc.js";
+import { cents, clock, costCsv, costSummary, csv, modelTotals, money, parseRate, summary, tokens } from "./hours-calc.js";
 import { costPage } from "./costs.js";
 
 translatePage();
@@ -85,7 +85,7 @@ function draw() {
 
 // for the client: only the name of the model and counts, deliberately without any amount
 const usedModels = () => `<h2>${T("AI models used")}</h2><table><thead><tr><th>${T("Model")}</th><th>${T("Input")}</th><th>${T("Output")}</th><th>${T("From the cache")}</th></tr></thead><tbody>${modelTotals(costs.projects)
-  .map((m) => `<tr><td>${esc(m.model)}</td><td>${tokens(m.in + m.write)}</td><td>${tokens(m.out)}</td><td>${tokens(m.read)}</td></tr>`).join("")}</tbody></table><p class="hint">${T("Numbers of tokens: the small pieces of text that a model reads and writes.")}</p>`;
+  .map((m) => `<tr><td>${esc(m.model)}</td><td>${tokens(m.in + m.write)}</td><td>${tokens(m.out)}</td><td>${tokens(m.read)}</td></tr>`).join("")}</tbody></table><p class="hint">${T("Numbers of tokens: the small pieces of text that a model reads and writes.")}${costs.gaps.length || costSummary(costs.projects, {}).total.untracked ? ` <b>${T("They are not complete for this period.")}</b>` : ""}</p>`;
 
 function drawCosts() {
   $("ownRow").style.display = $("ownCostRow").style.display = $("own").checked ? "" : "none";
@@ -93,8 +93,10 @@ function drawCosts() {
   $("costCsv").disabled = !costs || !costs.projects.length;
   const was = $("model").value, all = costs ? modelTotals(costs.projects).map((m) => m.model) : [];
   $("model").innerHTML = `<option value="">${T("All models")}</option>` + all.map((m) => `<option${m === was ? " selected" : ""}>${esc(m)}</option>`).join("");
-  costPage($("doc"), { costs, prices, o: inside(), async save(own) {
-    const r = await post("/api/prices", own);
+  costPage($("doc"), { costs, prices, o: inside(), async save(change) {
+    const now = await post("/api/prices", {});          // another tab may have saved something in the meantime
+    if (!now.own) return now.error || t("The office does not respond. Is it still running?");
+    const r = await post("/api/prices", change(now.own));
     if (!r.ok) return r.error || t("Not saved. Check whether all amounts and dates are right.");
     prices = r; await load(); return "";
   } });

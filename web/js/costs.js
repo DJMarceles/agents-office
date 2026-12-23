@@ -8,7 +8,7 @@ const day = (d) => new Date(d + "T12:00:00").toLocaleDateString(LOCALE, { day: "
 const num = (v) => (v === null || v === undefined ? "" : new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 6, useGrouping: false }).format(v));
 const SRC = { claude: "Claude", codex: "OpenAI (Codex)" }, FIELDS = ["input", "output", "read", "write5", "write60"];
 const names = (a) => new Intl.ListFormat(LOCALE).format(a);
-const open = new Set();
+const open = new Set(), typed = new Map();   // what you typed but did not save yet survives a redraw
 
 function months(from, to) {
   const out = [];
@@ -19,16 +19,17 @@ export function costPage(el, { costs, prices, o, save }) {
   if (!costs || !costs.projects.length) { el.innerHTML = `<p class="empty">${T("Tick one or more projects on the left to see the costs.")}</p>`; return; }
   const { lines, total, models } = costSummary(costs.projects, o), paid = !costs.unpaid.length;
   const amount = (c) => `<span class="${c < 0 ? "neg" : ""}">${money(c)}</span>`, pct = (a, b) => (share(a, b) === null ? "" : `<small>${share(a, b)}%</small>`);
-  const api = (l) => (l.unknown ? (l.api ? `${money(l.api)}<small>${T("incomplete")}</small>` : `<span class="dim">${T("unknown")}</span>`) : money(l.api));
-  // an amount per hour without any known price would be a zero that looks like a fact
-  const priced = (l, v) => (v === null || l.unknown && !l.api ? "" : money(v));
-  const row = (l, name = l.name) => `<td>${esc(name)}</td><td>${clock(l.minutes)}</td><td>${tokens(l.tokens)}</td><td>${api(l)}</td><td>${priced(l, l.perHour)}</td><td>${priced(l, l.floor)}</td>`
-    + (o.rate ? `<td>${money(l.revenue)}</td><td>${l.unknown && !l.api ? "" : amount(l.marginApi) + pct(l.marginApi, l.revenue)}</td>` : "") + `<td>${paid ? money(l.paid) : `<span class="dim">${T("not filled in")}</span>`}</td>` + (o.rate ? `<td>${paid ? amount(l.profit) + pct(l.profit, l.revenue) : ""}</td>` : "");
-  const unknown = models.filter((m) => m.unknown), missing = costs.no_rate || unknown.length > 0, notes = [];
+  const api = (l) => (l.none ?? (l.unknown && !l.api) ? `<span class="dim">${T("unknown")}</span>` : l.unknown || l.untracked ? `${money(l.api)}<small>${T("incomplete")}</small>` : money(l.api));
+  const priced = (v) => (v === null ? "" : money(v)), known = (l) => paid && !l.untracked;
+  const row = (l, name = l.name) => `<td>${esc(name)}</td><td>${clock(l.minutes)}</td><td>${tokens(l.tokens)}</td><td>${api(l)}</td><td>${priced(l.perHour)}</td><td>${priced(l.floor)}</td>`
+    + (o.rate ? `<td>${money(l.revenue)}</td><td>${l.none ? "" : amount(l.marginApi) + pct(l.marginApi, l.revenue)}</td>` : "") + `<td>${known(l) ? money(l.paid) : `<span class="dim">${T(paid ? "unknown" : "not filled in")}</span>`}</td>` + (o.rate ? `<td>${known(l) ? amount(l.profit) + pct(l.profit, l.revenue) : ""}</td>` : "");
+  const unknown = models.filter((m) => m.unknown), missing = costs.no_rate || total.incomplete, notes = [];
   if (costs.no_rate) notes.push(T("Token prices are in dollars and the office does not know a rate for {cur}. Fill in the exchange rate below; until then the costs are unknown.", { cur: CUR }));
   else if (unknown.length) notes.push(T("Incomplete: no price is known for {n}% of the tokens ({models}). The real costs are therefore higher. Fill in the price below.", { n: share(total.unknown, total.tokens) || "<1", models: names(unknown.map((m) => m.model)) }));
   const late = Object.entries(costs.since).filter(([, d]) => costs.from < d).map(([s, d]) => t("{source} from {date}", { source: SRC[s] || s, date: day(d) }));
-  if (late.length) notes.push(T("Tokens are known for {list}. Hours from before that make the costs per hour look lower.", { list: names(late) }));
+  if (total.untracked) notes.push(T("No tokens were recorded for {n} of the agent hours. Their costs are unknown; the amounts per hour are based on the other hours.", { n: clock(total.untracked) }));
+  if (late.length) notes.push(T("Tokens are completely known for {list}.", { list: names(late) }));
+  if (costs.undivided.length) notes.push(T("Paid but without recorded usage, so not included in these figures: {list}.", { list: names(costs.undivided.map(([m, s, a]) => `${SRC[s]} ${month(m)} ${money(cents(a))}`)) }));
   if (costs.gaps.length) notes.push(T("The office was off for more than four weeks in this period. Some usage may be missing."));
   if (costs.fast_unknown.length) notes.push(T("Fast mode without a known rate, counted at the ordinary rate: {models}.", { models: names(costs.fast_unknown) }));
   if (costs.rate_guessed.length) notes.push(T("For {months} the nearest known exchange rate was used.", { months: names(costs.rate_guessed.map(month)) }));
@@ -39,7 +40,7 @@ export function costPage(el, { costs, prices, o, save }) {
   const v = { margin: num(o.margin), floor: money(total.floor), rate: money(cents(o.rate)) };
   const verdict = total.floor === null || costs.no_rate ? "" : !o.rate ? `<div class="box">${T("Fill in your rate per agent hour on the left to see margin and profit.")}</div>`
     : cents(o.rate) < total.floor ? `<div class="box bad"><b>${T("Your rate is too low.")}</b> ${T("For a margin of {margin}% you need at least {floor} per agent hour. You charge {rate}.", v)}</div>`
-    : missing ? `<div class="box note"><b>${T("It is not possible to say yet whether your rate is high enough: prices are missing.")}</b> ${T("For a margin of {margin}% you need at least {floor} per agent hour. You charge {rate}.", v)}</div>`
+    : missing ? `<div class="box note"><b>${T("It is not possible to say yet whether your rate is high enough: data is missing.")}</b> ${T("For a margin of {margin}% you need at least {floor} per agent hour. You charge {rate}.", v)}</div>`
     : `<div class="box good"><b>${T("Your rate covers the tokens.")}</b> ${T("For a margin of {margin}% the minimum is {floor} per agent hour. You charge {rate}.", v)}</div>`;
   const th = (a) => `<thead><tr>${a.map((h) => `<th>${h}</th>`).join("")}</tr></thead>`;
   const own = prices?.own || { prices: [], months: {} };
@@ -49,9 +50,9 @@ export function costPage(el, { costs, prices, o, save }) {
 
   el.innerHTML = `
     <header><div><span class="badge">${T("For your eyes only")}</span><h1>${T("Costs and profit")}</h1><p>${T("{a} up to and including {b}", { a: day(costs.from), b: day(costs.to) })}${o.model ? `, ${T("only {model}", { model: o.model })}` : ""}. ${T("Everything excluding VAT.")}</p></div></header>
-    <div class="sum"><div><b>${clock(total.minutes)}</b><span>${T(o.model ? "agent hours (estimated)" : "agent hours")}</span></div><div><b>${total.unknown && !total.api ? T("unknown") : money(total.api)}</b><span>${T("API value of the tokens")}</span></div>
-      ${priced(total, total.perHour) ? `<div><b>${money(total.perHour)}</b><span>${T("API value per agent hour")}</span></div><div><b>${money(total.floor)}</b><span>${T("minimum rate at a margin of {n}%", { n: num(o.margin) })}</span></div>` : ""}
-      ${o.rate && paid ? `<div><b>${amount(total.profit)}</b><span>${T("profit")}</span></div>` : o.rate && !costs.no_rate ? `<div><b>${amount(total.marginApi)}</b><span>${T("margin based on API value")}</span></div>` : ""}</div>
+    <div class="sum"><div><b>${clock(total.minutes)}</b><span>${T(o.model ? "agent hours (estimated)" : "agent hours")}</span></div><div><b>${total.none ? T("unknown") : money(total.api)}</b><span>${T("API value of the tokens")}</span></div>
+      ${total.perHour !== null ? `<div><b>${money(total.perHour)}</b><span>${T("API value per agent hour")}</span></div><div><b>${money(total.floor)}</b><span>${T("minimum rate at a margin of {n}%", { n: num(o.margin) })}</span></div>` : ""}
+      ${o.rate && known(total) ? `<div><b>${amount(total.profit)}</b><span>${T("profit")}</span></div>` : o.rate && !total.none ? `<div><b>${amount(total.marginApi)}</b><span>${T("margin based on API value")}</span></div>` : ""}</div>
     ${verdict}${notes.map((n) => `<div class="box note">${n}</div>`).join("")}
     ${paid ? "" : `<div class="box">${T("What you really pay has not been filled in yet for {list}. Until then you see a margin based on API value and no profit.", { list: names([...new Set(costs.unpaid.map((u) => SRC[u[1]] || u[1]))]) })} <a href="#paid">${T("Fill in now")}</a></div>`}
     <h2>${T("Per project")}</h2>
@@ -78,14 +79,30 @@ export function costPage(el, { costs, prices, o, save }) {
   const say = (k, s) => { const m = el.querySelector(`[data-msg=${k}]`); if (m) m.textContent = s; };
   for (const d of el.querySelectorAll("details")) d.addEventListener("toggle", () => (d.open ? open.add(d.id) : open.delete(d.id)));
   el.querySelector('a[href="#paid"]')?.addEventListener("click", (e) => { e.preventDefault(); const d = el.querySelector("#paid"); d.open = true; d.scrollIntoView({ behavior: "smooth" }); });
+  for (const i of el.querySelectorAll("[data-month] input, #new input")) {
+    const key = `${i.closest("[data-month]")?.dataset.month || "new"}|${i.dataset.f}`;
+    if (typed.has(key)) i.value = typed.get(key);
+    i.addEventListener("input", () => typed.set(key, i.value));
+  }
+  // the text counts as saved only when it really is; otherwise it stays where you typed it
+  const keep = async (group, change) => {
+    const mine = [...typed].filter(([k]) => k.startsWith("new|") === (group === "price"));
+    for (const [k] of mine) typed.delete(k);
+    const wrong = await save(change);
+    if (wrong) for (const [k, v] of mine) typed.set(k, v);
+    return wrong;
+  };
   el.querySelector("[data-do=months]").addEventListener("click", async () => {
-    const all = structuredClone(own.months);
-    for (const tr of el.querySelectorAll("[data-month]")) {
-      const w = {};
-      for (const i of tr.querySelectorAll("input")) { const n = readNumber(i.value, i.dataset.f !== "rate"); if (Number.isNaN(n)) { i.focus(); return say("months", t("This amount cannot be read.")); } if (n !== null) w[i.dataset.f] = n; }
-      if (Object.keys(w).length) all[tr.dataset.month] = w; else delete all[tr.dataset.month];
+    const changes = [];
+    for (const i of el.querySelectorAll("[data-month] input")) {
+      const { month: m } = i.closest("[data-month]").dataset, n = readNumber(i.value, i.dataset.f !== "rate");
+      if (Number.isNaN(n)) { i.focus(); return say("months", t("This amount cannot be read.")); }
+      if (typed.has(`${m}|${i.dataset.f}`)) changes.push([m, i.dataset.f, n]);
     }
-    say("months", await save({ prices: own.prices, months: all }) || t("Saved."));
+    say("months", await keep("months", (now) => {
+      for (const [m, f, n] of changes) { const w = now.months[m] ??= {}; if (n === null) delete w[f]; else w[f] = n; }
+      return now;
+    }) || t("Saved."));
   });
   el.querySelector("[data-do=price]").addEventListener("click", async () => {
     const p = {};
@@ -93,7 +110,7 @@ export function costPage(el, { costs, prices, o, save }) {
     // without a separate cache price, cache counts as ordinary input: rather slightly too high than zero without noticing
     for (const f of ["read", "write5", "write60"]) p[f] ??= p.input;
     if (!p.model || !p.since || !FIELDS.every((f) => p[f] >= 0 && p[f] !== null)) return say("price", t("Fill in at least model, date, input and output."));
-    say("price", await save({ months: own.months, prices: [...own.prices.filter((x) => x.model !== p.model || x.since !== p.since), p] }) || t("Saved. Empty cache prices count as ordinary input."));
+    say("price", await keep("price", (now) => ({ ...now, prices: [...now.prices.filter((x) => x.model !== p.model || x.since !== p.since), p] })) || t("Saved. Empty cache prices count as ordinary input."));
   });
-  for (const b of el.querySelectorAll("[data-del]")) b.addEventListener("click", () => save({ months: own.months, prices: own.prices.filter((x) => `${x.model}|${x.since}` !== b.dataset.del) }));
+  for (const b of el.querySelectorAll("[data-del]")) b.addEventListener("click", () => save((now) => ({ ...now, prices: now.prices.filter((x) => `${x.model}|${x.since}` !== b.dataset.del) })));
 }

@@ -65,13 +65,13 @@ FAST = {"claude-fable-5-2": (2,), "claude-mythos-5-2": (2,), "claude-opus-5-6": 
 # euro per dollar, average per month
 EURO = {"2026-01": .8520, "2026-02": .8458, "2026-03": .8652, "2026-04": .8543, "2026-05": .8567, "2026-06": .8683, "2026-07": .8759,
          "2026-08": .8626, "2026-09": .8686, "2026-10": .8927, "2026-11": .9040, "2026-12": .9267}
-MODEL = re.compile(r"[a-z0-9][a-z0-9._-]{1,59}")
+MODEL = re.compile(r"[a-z0-9][a-z0-9._:@-]{0,79}")
 
 
 def model_name(raw: str) -> str:
     """Without date and additions: claude-haiku-4-5-20251001 and claude-opus-5-5[1m] become the name from the price list."""
     s = raw.lower().split("/")[-1]
-    s = re.sub(r"\[.*\]$|-(?:20\d{6}|20\d\d-\d\d-\d\d)$", "", s)
+    s = re.sub(r"-(?:20\d{6}|20\d\d-\d\d-\d\d)$", "", re.sub(r"\[.*\]$", "", s))
     return ALIAS.get(s, s)
 
 
@@ -89,13 +89,17 @@ class Prices:
         self.fixed = currency == "USD"       # prices are in dollars, so there is nothing to convert
         self.rates = {} if self.fixed else {**(EURO if currency == "EUR" else {}), **{m: v["rate"] for m, v in (own.get("months") or {}).items() if v.get("rate")}}
         self.table = {m: {r[0]: r[1:] for r in rs} for m, rs in PRICES.items()}
-        self.mine = {(p["model"], p["since"]) for p in own.get("prices") or []}
+        self.mine: dict = {}
         for p in own.get("prices") or []:
-            self.table.setdefault(p["model"], {})[p["since"]] = tuple(p[f] for f in FIELDS)
+            self.mine.setdefault(model_name(p["model"]), {})[p["since"]] = tuple(p[f] for f in FIELDS)
 
     def at(self, model: str, day: str):
-        begun = [d for d in self.table.get(model, ()) if d <= day]
-        return self.table[model][max(begun)] if begun else None
+        """Your own price counts from its start date, also when the supplied list gets a newer one."""
+        for table in (self.mine, self.table):
+            begun = [d for d in table.get(model, ()) if d <= day]
+            if begun:
+                return table[model][max(begun)]
+        return None
 
     def rate(self, month: str) -> tuple[float | None, bool]:
         """Your currency per dollar, and whether it really is the rate of that month; otherwise the nearest known month. None = no rate known at all."""
@@ -127,7 +131,8 @@ class Prices:
         return total * times / 1e6, unsure
 
     def listing(self) -> list[dict]:
-        return [{"model": m, "since": d, **dict(zip(FIELDS, p)), "own": (m, d) in self.mine} for m, ps in sorted(self.table.items()) for d, p in sorted(ps.items(), reverse=True)]
+        rows = [{"model": m, "since": d, **dict(zip(FIELDS, p)), "own": own} for own, table in ((True, self.mine), (False, self.table)) for m, ps in table.items() for d, p in ps.items()]
+        return sorted(sorted(rows, key=lambda r: (r["own"], r["since"]), reverse=True), key=lambda r: r["model"])
 
 
 def _number(v, top: float) -> bool:
@@ -141,7 +146,7 @@ def clean_settings(d) -> dict | None:
         for p in d["prices"]:
             if dt.date.fromisoformat(p["since"]).isoformat() != p["since"] or not MODEL.fullmatch(p["model"]) or not all(_number(p[f], 10000) for f in FIELDS):
                 return None
-            out["prices"].append({k: p[k] for k in ("model", "since", *FIELDS)})
+            out["prices"].append({"model": model_name(p["model"]), **{k: p[k] for k in ("since", *FIELDS)}})
         for m, v in d["months"].items():
             if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", m):
                 return None

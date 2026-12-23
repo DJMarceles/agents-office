@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import threading
 import time
@@ -322,7 +321,7 @@ class Stats:
         """A problem with the usage may never stop the hours and the scoreboard."""
         try:
             step(*args)
-        except (OSError, sqlite3.Error) as exc:
+        except Exception as exc:  # whatever it is: the scoreboard goes on
             print(f"Usage not updated: {type(exc).__name__}", flush=True)
 
     def count_usage(self, f: dict, rec: dict):

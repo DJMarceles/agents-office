@@ -141,7 +141,7 @@ def test_same_answer_after_clearing_out_does_not_count_again(world):
 
 def test_busy_book_is_not_broken(world, monkeypatch):
     cfg, log, make, _ = world
-    log("a", [START, answer(10, "m1", 400)])
+    log("a", [START, answer(60, "m1", 400)])
     s = make()
     import sqlite3
 
@@ -149,9 +149,14 @@ def test_busy_book_is_not_broken(world, monkeypatch):
     monkeypatch.setattr(usage, "WAIT", .1)
     s.usage.db.execute("begin exclusive")                # a second office is just writing
     try:
-        assert make().usage.db is None
+        late = make()
+        assert late.usage.db is None
+        assert late.costs.report(DAY, DAY, {project_id("/w/client-a")})["projects"][0]["untracked"] > 0   # hours without tokens: costs unknown
     finally:
         s.usage.db.rollback()
+    late.usage.tried = 0                                 # a minute later it works again
+    late.collect()
+    assert late.usage.rows(DAY, DAY)
     assert not any(".broken-" in n for n in os.listdir(cfg["hours_dir"]))
     assert issubclass(sqlite3.OperationalError, sqlite3.DatabaseError)
 
@@ -294,7 +299,7 @@ def test_damaged_book_and_copy_do_not_stop_the_office(world):
         with open(os.path.join(cfg["hours_dir"], n), "wb") as fh:
             fh.write(b"broken" * 500)
     s = make()
-    assert s.ready and s.hours(DAY, DAY, {project_id("/w/client-a")})["projects"]
+    assert s.ready and s.hours(DAY, DAY, {project_id("/w/client-a")})["projects"] and s.usage.rows(DAY, DAY)     # counted again from the logs
 
 
 def test_diary_follows_the_language(world):
@@ -314,6 +319,59 @@ def test_diary_follows_the_language(world):
 @pytest.mark.skipif(not shutil.which("node"), reason="node is missing")
 def test_reading_amounts_and_prices():
     js = f"""import {{ readNumber as r }} from "{os.path.abspath('web/js/hours-calc.js')}";
-    console.log(JSON.stringify([r("", true), String(r("abc1x-", true)), r("1.250", true, true), r("1.250", false, true), r("1,250", true, false), r("0,125", false, true), r(".125", false, false), r("1.250,50", true, true), String(r("-5", true))]));"""
+    console.log(JSON.stringify([r("", true), String(r("stopped", true)), r("1.250", true, true), r("1.250", false, true), r("1,250", true, false), r("0,125", false, true), r(".125", false, false), r("1.250,50", true, true), String(r("-5", true))]));"""
     out = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == [None, "NaN", 1250, 1.25, 1250, .125, .125, 1250.5, "NaN"]
+
+
+def test_own_price_goes_first_also_after_a_newer_supplied_one():
+    M = 1_000_000
+    price = lambda model, since: {"model": model, "since": since, "input": 1, "output": 1, "read": 1, "write5": 1, "write60": 1}  # noqa: E731
+    own = Prices(clean_settings({"prices": [price("claude-opus-5-6", "2026-12-01"), price("gpt-5.6", "2026-12-01"), price("gpt-oss:20b", "2026-12-01")], "months": {}}))
+    for model in ("claude-opus-5-6", "gpt-5.6", "gpt-oss:20b"):
+        assert own.dollars(row(model, "2026-12-22", input=M))[0] == 1
+    assert model_name("claude-haiku-4-5-20251001[1m]") == "claude-haiku-4-5"
+
+
+def test_diary_saved_by_a_spreadsheet_does_not_stop_the_scoreboard(world):
+    cfg, log, make, _ = world
+    log("a", [START, answer(60, "a1", 4000)])
+    make()
+    path = os.path.join(cfg["hours_dir"], "diary", f"diary-{DAY.isoformat()[:7]}.csv")
+    with open(path, "wb") as fh:
+        fh.write("Datum;caf\xe9".encode("cp1252"))
+    assert make().ready and "client-a" in open(path, encoding="utf-8-sig").read()
+
+
+def test_one_old_log_does_not_prove_that_tokens_are_complete(world):
+    _, log, make, _ = world
+    log("a", [answer(-60 * 86400, "a1", 4000)])
+    s = make()
+    assert s.usage.status()["since"] == {"claude": (dt.date.today() - dt.timedelta(29)).isoformat()} and s.usage.status()["first"] < s.usage.status()["since"]["claude"]
+
+
+def test_paid_without_usage_is_mentioned(world):
+    _, log, make, ask = world
+    log("a", [START, answer(60, "a1", 4000)])
+    s = make()
+    assert s.costs.save_settings({"prices": [], "months": {"2026-01": {"claude": 100, "codex": 50}}})
+    assert [DAY.isoformat()[:7], "codex", 50] in ask(s, "client-a")[0]["undivided"]
+
+
+def test_codex_answer_counts_once_in_either_order():
+    use, st = count(900, 0, 40), {}
+    first = codex_answer(codex(0, "event_msg", type="token_count", info={"last_token_usage": use, "total_token_usage": use}), st, "x", 5)
+    second = codex_answer(codex(0, "token_usage_record", response_id="r1", usage=use), st, "x", 5.1)
+    third = codex_answer(codex(0, "token_usage_record", response_id="r2", usage=use), st, "x", 9)
+    assert first[0] == second[0] != third[0]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is missing")
+def test_hours_without_tokens_are_never_free():
+    js = f"""import {{ costSummary as c, costCsv }} from "{os.path.abspath('web/js/hours-calc.js')}";
+    const m = {{ model: "x", minutes: 60, n: 1, in: 1, out: 1, read: 1, write: 1, unknown: 0, api: 10, paid: 5 }}, o = {{ rate: 50, margin: 50 }};
+    const none = [{{ id: "a", name: "a", minutes: 600, own: 0, untracked: 600, models: [] }}], half = [{{ id: "a", name: "a", minutes: 120, own: 0, untracked: 60, models: [m] }}], bit = [{{ id: "a", name: "a", minutes: 62, own: 0, untracked: 2, models: [m] }}];
+    console.log(JSON.stringify([c(none, o).total, c(half, o).total, c(bit, o).total.incomplete, costCsv(none, o, {{ from: "1", to: "2" }}, true, false).split("\\r\\n")[5]]));"""
+    none, half, bit, line = json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert none["none"] and none["perHour"] is None and none["floor"] is None and line.endswith("unknown,,,500.00,,,")
+    assert half["incomplete"] and half["perHour"] == 1000 and half["floor"] == 2000 and bit is False

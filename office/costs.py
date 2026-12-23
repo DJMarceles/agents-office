@@ -58,6 +58,7 @@ class CostDesk:
             else:
                 self.own = own
         self._written: dict = {}      # month -> when the diary was last checked
+        self._round = 0               # goes up with every new price
 
     # ---- what you fill in yourself
     def settings(self) -> dict:
@@ -73,6 +74,7 @@ class CostDesk:
             self._save(self.path, {**own, "currency": self.currency})
             self.own, self.broken, self.other_currency = own, False, False
             self._written = {}
+            self._round += 1
         return True
 
     def paid(self, month: str, source: str) -> float | None:
@@ -103,11 +105,20 @@ class CostDesk:
             for r, w in zip(rs, weigh):
                 r["paid"] = None if amount is None else amount * w / total if total else 0.0
 
+    def _undivided(self, rows: list[dict], month: str, last: str) -> list:
+        """Months you paid for without any recorded usage: that money is in no project, so it has to be mentioned."""
+        used, out = {(r["day"][:7], r["source"]) for r in rows}, []
+        while month <= last:
+            out += [[month, s, self.paid(month, s)] for s in SOURCES if self.paid(month, s) and (month, s) not in used]
+            month = (_month_end(month) + dt.timedelta(1)).isoformat()[:7]
+        return out
+
     def report(self, first: dt.date, last: dt.date, picked: set[str]) -> dict:
-        with self.lock:
-            rows = self._valued(first.replace(day=1), _month_end(last.isoformat()[:7]))
-            self._share(rows)
         a, b = first.isoformat(), last.isoformat()
+        with self.lock:
+            rows = self._valued(first.replace(day=1), _month_end(b[:7]))
+            self._share(rows)
+            undivided = self._undivided(rows, a[:7], min(b[:7], time.strftime("%Y-%m")))
         rows = [r for r in rows if a <= r["day"] <= b]
         hours = self.book.report(first, last, picked, self.project_id, self.project_name)
         chosen = [r for r in rows if r["pid"] in picked]
@@ -115,6 +126,10 @@ class CostDesk:
         answers: dict = {}
         for r in chosen:
             answers[r["pid"], r["day"]] = answers.get((r["pid"], r["day"]), 0) + r["n"]
+        untracked: dict = {}          # minutes on days without any token count: their costs are unknown, not zero
+        for (pid, d), m in minutes.items():
+            if (pid, d) not in answers:
+                untracked[pid] = untracked.get(pid, 0) + m
         models: dict = {}
         for r in chosen:
             m = models.setdefault(r["pid"], {}).setdefault(r["model"], {"model": r["model"], "source": r["source"], "minutes": 0.0, "n": 0, "in": 0, "out": 0, "read": 0, "write": 0,
@@ -132,9 +147,9 @@ class CostDesk:
         for r in chosen:
             shown.setdefault(r["pid"], {"id": r["pid"], "name": self.project_name(r["k"]), "minutes": 0, "own": 0})   # tokens, but not a full minute yet
         return {"from": a, "to": b, "since": status.get("since", {}), "gaps": [g for g in status.get("gaps", []) if g[0] <= b and g[1] >= a],
-                "projects": [{**{k: p[k] for k in ("id", "name", "minutes", "own")}, "models": sorted(models.get(p["id"], {}).values(), key=lambda m: -(m["api"] + m["paid"]))}
+                "projects": [{**{k: p[k] for k in ("id", "name", "minutes", "own")}, "untracked": untracked.get(p["id"], 0), "models": sorted(models.get(p["id"], {}).values(), key=lambda m: -(m["api"] + m["paid"]))}
                              for p in shown.values()],
-                "unpaid": sorted({(r["day"][:7], r["source"]) for r in chosen if r["paid"] is None}),
+                "undivided": undivided, "unpaid": sorted({(r["day"][:7], r["source"]) for r in chosen if r["paid"] is None}),
                 "fast_unknown": sorted({r["model"] for r in chosen if r["fast_unknown"]}), "rate_guessed": sorted({r["day"][:7] for r in chosen if r["rate_guessed"]}),
                 "no_rate": any(r["no_rate"] for r in chosen), "running": b[:7] >= time.strftime("%Y-%m"),
                 "old_prices": b > (dt.date.fromisoformat(CHECKED) + dt.timedelta(60)).isoformat()}
@@ -142,18 +157,23 @@ class CostDesk:
     # ---- diary
     def diary(self, now: float):
         """Two files per month that a spreadsheet opens as is: per day and project, and the same per model. The books remain the source."""
-        if not self.folder:
+        if not self.folder or not self.usage.ready():     # without the usage book the token columns would be wiped
             return
         days = [time.strftime("%Y-%m", time.localtime(e["iv"][0][0] / 1000)) for e in list(self.book.logs.values()) if e["iv"]]
-        days += [d[:7] for d in self.usage.status().get("since", {}).values()]
+        begun = self.usage.status().get("first")
+        days += [begun[:7]] if begun else []
         this = time.strftime("%Y-%m", time.localtime(now))
         before = (dt.date.fromisoformat(this + "-01") - dt.timedelta(1)).isoformat()[:7]
         month = min(days, default=this)
         while month <= this:
             # this month and the previous one every ten minutes, older months only after a start or a new price
-            if month not in self._written or month in (this, before) and now - self._written[month] >= 600:
+            with self.lock:
+                at, current = self._written.get(month), self._round
+            if at is None or month in (this, before) and now - at >= 600:
                 self._write(month)
-                self._written[month] = now
+                with self.lock:
+                    if current == self._round:      # otherwise a new price came in while writing: do it again next time
+                        self._written[month] = now
             month = (_month_end(month) + dt.timedelta(1)).isoformat()[:7]
 
     def _write(self, month: str):
@@ -189,17 +209,17 @@ class CostDesk:
 
     @staticmethod
     def _csv(path: str, lines: list):
-        text = "\ufeff" + "".join((";" if decimal_comma() else ",").join(map(str, r)) + "\r\n" for r in lines)
+        text = ("\ufeff" + "".join((";" if decimal_comma() else ",").join(map(str, r)) + "\r\n" for r in lines)).encode()
         if os.path.exists(path):
-            with open(path, encoding="utf-8", newline="") as fh:
+            with open(path, "rb") as fh:
                 old = fh.read()
             if old == text:
                 return
-            if old.count("\n") > text.count("\n"):
+            if old.count(b"\n") > text.count(b"\n"):
                 os.replace(path, f"{path[:-4]}-kept-{int(time.time())}.csv")   # something would disappear: the old one stays next to it
         elif len(lines) == 1:
             return
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path + ".tmp", "w", encoding="utf-8", newline="") as fh:
+        with open(path + ".tmp", "wb") as fh:
             fh.write(text)
         os.replace(path + ".tmp", path)
