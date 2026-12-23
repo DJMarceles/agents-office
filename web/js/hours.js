@@ -1,6 +1,6 @@
 // Agents Office · Hours overview for a client. The document only contains the projects you ticked.
 import { LOCALE, UI, esc, t, translatePage } from "./i18n.js";
-import { cents, clock, costCsv, costSummary, csv, modelTotals, money, parseRate, summary, tokens } from "./hours-calc.js";
+import { cents, clock, costCsv, csv, modelTotals, money, parseRate, summary, tokens, tokensMissing } from "./hours-calc.js";
 import { costPage } from "./costs.js";
 
 translatePage();
@@ -91,7 +91,7 @@ function draw() {
 
 // for the client: only the name of the model and counts, deliberately without any amount
 const usedModels = () => `<h2>${T("AI models used")}</h2><table><thead><tr><th>${T("Model")}</th><th>${T("Input")}</th><th>${T("Output")}</th><th>${T("From the cache")}</th></tr></thead><tbody>${modelTotals(costs.projects)
-  .map((m) => `<tr><td>${esc(m.model)}</td><td>${tokens(m.in + m.write)}</td><td>${tokens(m.out)}</td><td>${tokens(m.read)}</td></tr>`).join("")}</tbody></table><p class="hint">${T("Numbers of tokens: the small pieces of text that a model reads and writes.")}${costs.gaps.length || costSummary(costs.projects, {}).total.untracked ? ` <b>${T("They are not complete for this period.")}</b>` : ""}</p>`;
+  .map((m) => `<tr><td>${esc(m.model)}</td><td>${tokens(m.in + m.write)}</td><td>${tokens(m.out)}</td><td>${tokens(m.read)}</td></tr>`).join("")}</tbody></table><p class="hint">${T("Numbers of tokens: the small pieces of text that a model reads and writes.")}${tokensMissing(costs) ? ` <b>${T("They are not complete for this period.")}</b>` : ""}</p>`;
 
 function drawCosts() {
   $("ownRow").style.display = $("ownCostRow").style.display = $("own").checked ? "" : "none";

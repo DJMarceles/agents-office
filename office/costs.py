@@ -181,6 +181,8 @@ class CostDesk:
             add(r["pid"], r, minutes.get((r["pid"], r["day"]), 0) * r["n"] / answers[r["pid"], r["day"]])
         # everything that is not ticked shares in what you pay as well; otherwise part of the amount seems to have vanished
         timed, rest = {p["id"] for p in hours["projects"]}, {}
+        if timed - picked:            # also without any tokens: their revenue is missing, so the profit over everything is unknown
+            rest["other|"] = {"kind": "other", "name": "", "ids": timed - picked, "unpaid": False}
         for r in rows:
             if r["pid"] in picked:
                 continue
@@ -195,7 +197,7 @@ class CostDesk:
         return {"from": a, "to": b, "closed": closed, "since": status.get("since", {}), "gaps": [g for g in status.get("gaps", []) if g[0] <= b and g[1] >= a],
                 "projects": [{**{k: p[k] for k in ("id", "name", "minutes", "own")}, "untracked": untracked.get(p["id"], 0), "models": sorted(models.get(p["id"], {}).values(), key=lambda m: -(m["api"] + m["paid"]))}
                              for p in shown.values()],
-                "rest": [{"kind": g["kind"], "name": g["name"], "count": len(g["ids"]), "unpaid": g["unpaid"], "models": list(models[k].values())}
+                "rest": [{"kind": g["kind"], "name": g["name"], "count": len(g["ids"]), "unpaid": g["unpaid"], "models": list(models.get(k, {}).values())}
                          for k, g in sorted(rest.items(), key=lambda x: (("other", "helper", "untimed").index(x[1]["kind"]), x[0]))],
                 "undivided": undivided, "unpaid": sorted({(r["day"][:7], r["source"]) for r in chosen if r["paid"] is None}),
                 "fast_unknown": sorted({r["model"] for r in chosen if r["fast_unknown"]}), "rate_guessed": sorted({r["day"][:7] for r in chosen if r["rate_guessed"]}),

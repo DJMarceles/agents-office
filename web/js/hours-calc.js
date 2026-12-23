@@ -93,7 +93,7 @@ export function costSummary(projects, { rate = 0, own = false, ownRate = 0, ownC
   for (const k of ["tokens", ...SUM]) all[k] = [total, ...rest].reduce((s, l) => s + l[k], 0);
   all.incomplete = all.unknown > 0 || total.untracked > 0; all.none = all.incomplete && !all.api;
   // profit over everything is only known when no project is left out: the revenue of those projects is unknown
-  all.profit = rest.some((l) => l.kind === "other") || total.untracked ? null : total.revenue - total.guide - all.paid;
+  all.profit = others.some((g) => g.kind === "other") || total.untracked ? null : total.revenue - total.guide - all.paid;
   return { lines, total, rest, all, models: modelTotals(projects, model) };
 }
 
@@ -116,6 +116,8 @@ export function modelTotals(projects, model = "") {
   }
   return [...by.values()].map((s) => ({ ...s, tokens: s.in + s.out + s.read + s.write })).sort((a, b) => b.api - a.api || b.tokens - a.tokens);
 }
+/** Are tokens missing in this period: before the usage book began, while the office was off, or on days with hours? */
+export const tokensMissing = (costs) => costs.gaps.length > 0 || Object.values(costs.since).some((d) => costs.from < d) || costSummary(costs.projects, {}).total.untracked > 0;
 export const share = (part, whole) => (whole ? Math.round(part / whole * 100) : null);
 export const tokens = (n) => new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: n >= 1e6 ? 1 : 0 }).format(n);
 

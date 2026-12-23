@@ -663,3 +663,31 @@ def test_old_usage_counts_when_the_first_reading_failed(world, monkeypatch, trou
     assert f.exists() and sum(r["output"] for r in s.usage.rows(DAY - dt.timedelta(100), DAY)) == 20
     s.usage.done(time.time() + 70 * 86400)
     assert s.usage.db.execute("select count(*) from answer").fetchone()[0] == 0       # closed off later all the same
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is missing")
+def test_document_says_when_tokens_are_older_than_the_usage_book(world):
+    _, log, make, ask = world
+    log("a", [START, answer(60, "a1", 4000)])
+    s = make()
+    r = ask(s, "client-a")[0]
+    js = f"""import {{ tokensMissing as m }} from "{os.path.abspath('web/js/hours-calc.js')}";
+    const r = {json.dumps(r)}; console.log(JSON.stringify([{{}}, {{ claude: r.from }}, {{ claude: "2999-01-01" }}].map((since) => m({{ ...r, since }}))));"""
+    assert json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout) == [False, False, True]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is missing")
+def test_no_profit_over_everything_when_a_project_with_only_hours_is_not_ticked(world):
+    cfg, log, make, ask = world
+    log("a", [START, answer(600, "a1", 4000)])
+    log("b", [START, {**START, "timestamp": ts(240)}, {**START, "timestamp": ts(480)}], project="client-b")
+    log("q", [answer(0, "l1", 4000)], project="loose-question")
+    s = make()
+    assert s.costs.save_settings({"prices": [], "months": {DAY.isoformat()[:7]: {"claude": 100}}})
+    out = []
+    for names in (("client-a",), ("client-a", "client-b")):
+        r = ask(s, *names)[0]
+        js = f"""import {{ costSummary as c, costCsv }} from "{os.path.abspath('web/js/hours-calc.js')}";
+        const r = {json.dumps(r)}, o = {{ rate: 50, margin: 0 }}; console.log(JSON.stringify([c(r.projects, o, r.rest).all.profit, costCsv(r.projects, o, r, true, false).split("\\r\\n").find((l) => l.startsWith("Everything")).split(",").at(-1)]));"""
+        out.append((r, json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout)))
+    assert out[0][1] == [None, ""] and [g["kind"] for g in out[0][0]["rest"]] == ["other", "untimed"]
