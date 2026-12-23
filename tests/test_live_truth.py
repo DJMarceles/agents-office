@@ -210,6 +210,8 @@ def test_codex_metadata_survives_large_file(world):
      "/Users/x/Library/Application Support/Claude/claude-code/2.9.1/claude.app/Contents/MacOS/claude --resume", "claude"),
     ("/Applications/Claude.app/Contents/MacOS/Claude", "/Applications/Claude.app/Contents/MacOS/Claude", None),
     ("/Applications/Codex.app/Contents/Resources/codex", "/Applications/Codex.app/Contents/Resources/codex app-server", "codex"),
+    ("/Applications/ChatGPT.app/Contents/Resources/codex-code-mode-host", "/Applications/ChatGPT.app/Contents/Resources/codex-code-mode-host", None),
+    ("codex-aarch64-apple-darwin", "codex-aarch64-apple-darwin", "codex"),
     ("claude", "claude", "claude"),
     ("node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", "claude"),
     ("/bin/zsh", "claude-notes.sh", None),

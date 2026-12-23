@@ -26,7 +26,7 @@ Open http://127.0.0.1:8765. All projects you see are invented; your own logs are
 ./start.command
 ```
 
-On a Mac you can also double-click `start.command`. The first time it asks for your company name, language, colour, currency and project folders. The answers go into `office.local.json`, which stays out of git. Change them later with `python3 setup.py`.
+On a Mac you can also double-click `start.command`. The first time it asks for your company name, language, colour, currency and project folders. The answers go into `office.local.json`, which stays out of git. Change them later with `python3 setup.py`. The first start reads all your logs; with thousands of sessions that takes a minute or two.
 
 Would you rather have your AI agent do this? Give it the text in [docs/install-with-an-agent.md](docs/install-with-an-agent.md).
 
@@ -52,11 +52,14 @@ The thinking behind it, with what every number does and does not prove, is in **
 
 ## What is proven and what is not
 
-This is version 0.10. The automated tests and the sample data work. These parts are **experimental**, because they have not yet been checked against a wide range of real logs:
+This is version 0.10. The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
 
 - live status (working, waiting, idle)
 - hours and time savings
 - tokens, costs and profit
+
+These have not been tried with real work at all:
+
 - the buttons that open a window or session (macOS only)
 - cloud agents and bots
 

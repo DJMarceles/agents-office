@@ -42,6 +42,8 @@ def _kind_of_path(path: str) -> str | None:
     if name == "Claude" or name.startswith("Claude Helper"):
         return None
     low = name.lower()
+    if low.startswith("codex-") and low.endswith(("-host", "-sandbox", "-proxy")):   # helpers next to an agent
+        return None
     if low == "claude" or low.startswith("claude-code") or "/@anthropic-ai/claude-code" in p or "/claude/versions/" in p:
         return "claude"
     if low == "codex" or low.startswith("codex-") or "/@openai/codex" in p:
