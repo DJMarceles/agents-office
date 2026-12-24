@@ -36,7 +36,7 @@ Nothing by default. Four settings change that, and all four are off:
 - `cloud`: fetches the list of cloud agents and their hours from the relay **you** host, and tells it which hours are stored here so it can delete them. There is no default address.
 - `claude_cli`: runs `claude agents --json` on your computer.
 - `codex_cloud`: runs `codex cloud list`, which contacts OpenAI with your own login.
-- `iphone_widget`: writes one small file, `status.json`, to the folder of the Scriptable app in your own iCloud Drive, which Apple syncs to your devices. It holds numbers of agents, agent hours of the last seven days and the names of at most six projects that wait for you. Never files, commands, costs or other project names. Switch the names off by tapping the widget. The last file stays there until you delete it.
+- `iphone_widget`: writes one small file, `status.json`, to the folder of the Scriptable app in your own iCloud Drive, which Apple syncs to your devices. It holds numbers of agents, agent hours of the last seven days and the names of at most six projects that wait for you. Never files, commands, costs or other project names. Switch the names off by tapping the widget. The widget itself keeps the last 60 times it refreshed, per size, with the time of the status and a possible error message, on the iPhone and in the same iCloud folder (`refreshed-<size>.json`). No names. These files stay there until you delete them.
 
 The hook in `cloud/` sends from a cloud environment to your relay: project name, session number and kind of work. The relay keeps the times worked until the office has fetched them, at most 90 days. See [docs/cloud.md](docs/cloud.md).
 

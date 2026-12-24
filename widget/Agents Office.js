@@ -12,17 +12,39 @@ const local = FileManager.local(), here = local.joinPath(local.libraryDirectory(
 if (!local.fileExists(here)) local.createDirectory(here, true);
 let cloud = null, folder = "";
 try { cloud = FileManager.iCloud(); folder = cloud.joinPath(cloud.documentsDirectory(), FOLDER); } catch (e) { cloud = null; }
-const timeout = (ms) => new Promise((r) => Timer.schedule(ms, false, () => r(false)));
-async function fetchFile(name, fresh) {
+const clocks = [];                                   // kept, or iOS may clean up a timer before it fires
+const timeout = (ms) => new Promise((r) => { clocks.push(Timer.schedule(ms, false, () => r(false))); });
+const download = (source, ms) => Promise.race([cloud.downloadFileFromiCloud(source).then(() => true, () => false), timeout(ms)]);
+// pictures do not change: fetched once, and read from the iPhone itself after that
+async function fetchFile(name) {
   const copy = local.joinPath(here, name.replace("/", "-"));
-  if (cloud && (fresh || !local.fileExists(copy))) try {
+  if (cloud && !local.fileExists(copy)) try {
     const source = cloud.joinPath(folder, name);
-    const ok = await Promise.race([cloud.downloadFileFromiCloud(source).then(() => true), timeout(fresh ? 6000 : 4000)]);
-    if (ok) { if (local.fileExists(copy)) local.remove(copy); cloud.copy ? cloud.copy(source, copy) : local.write(copy, cloud.read(source)); }
-  } catch (e) { /* the copy, then */ }
+    if (await download(source, 4000) && !local.fileExists(copy)) cloud.copy(source, copy);
+  } catch (e) { /* without this picture, then */ }
   return local.fileExists(copy) ? copy : null;
 }
-const image = async (name) => { const p = await fetchFile("images/" + name); return p ? local.readImage(p) : null; };
+const image = async (name) => { const p = await fetchFile("images/" + name); try { return p ? local.readImage(p) : null; } catch (e) { return null; } };
+// the status: straight from iCloud, and the newest of iCloud and our own copy counts. The copy is never removed first,
+// because the small and the large widget can run at the same time and share that file.
+function read(fm, path) { try { const x = JSON.parse(fm.readString(path)); return x && x.v === 1 ? x : null; } catch (e) { return null; } }
+async function fetchStatus() {
+  const copy = local.joinPath(here, "status.json"), old = read(local, copy);
+  let s = null;
+  if (cloud) try { const source = cloud.joinPath(folder, "status.json"); await download(source, 6000); s = read(cloud, source); } catch (e) { /* the copy, then */ }
+  if (!s || old && old.t > s.t) return old;
+  try { local.writeString(copy, JSON.stringify(s)); } catch (e) { /* next time */ }
+  return s;
+}
+// a small log per size: when iOS let this widget refresh. Only times and a possible error, no names; also in iCloud, so your Mac can check it
+const logPath = (fm, dir, f) => fm.joinPath(dir, `refreshed-${f}.json`);
+const readLog = (f) => { try { return JSON.parse(local.readString(logPath(local, here, f))); } catch (e) { return null; } };
+function log(f, s, begin, error) {
+  const times = ((readLog(f) || {}).times || []).concat(Math.round(Date.now() / 1000)).slice(-60);
+  const text = JSON.stringify({ times, status: s ? s.t : null, ms: Date.now() - begin, error: error ? String(error).slice(0, 200) : null });
+  try { local.writeString(logPath(local, here, f), text); } catch (e) { /* no harm */ }
+  try { if (cloud) cloud.writeString(logPath(cloud, folder, f), text); } catch (e) { /* no harm */ }
+}
 const choicePath = local.joinPath(here, "choice.json");
 const namesOn = () => { try { return JSON.parse(local.readString(choicePath)).names !== false; } catch (e) { return !local.fileExists(choicePath); } };
 function setNames(on) {
@@ -33,8 +55,7 @@ function setNames(on) {
 }
 
 // ---------------------------------------------------------------- status and verdict
-let status = null;
-try { status = JSON.parse(local.readString(await fetchFile("status.json", true))); if (status.v !== 1) status = null; } catch (e) { status = null; }
+const begin = Date.now(), status = await fetchStatus();
 const texts = (status && status.texts) || {}, lang = (status && status.lang) || "en";     // your office sends its own language along
 const T = (text, values = {}) => (texts[text] || text).replace(/\{(\w+)\}/g, (m, k) => k in values ? String(values[k]) : m);
 const clock = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
@@ -153,11 +174,16 @@ function lock(s, o, size) {
   return w;
 }
 
+// by day it asks for a new turn every 20 minutes, at night every hour: iOS gives each widget a limited number of turns a day
+const next = () => new Date(Date.now() + (new Date().getHours() < 6 ? 60 : 20) * 60000);
 async function build(family) {
-  const o = verdict(status);
-  const w = family.startsWith("accessory") ? lock(status, o, family) : await ({ small, large }[family] || medium)(status, o);
+  const o = verdict(status), draw = { small, large }[family] || medium;
+  let w, error = null;
+  try { w = family.startsWith("accessory") ? lock(status, o, family) : await draw(status, o); }
+  catch (e) { error = e; w = lock(status, o, "accessoryRectangular"); w.backgroundColor = new Color("#0A1020"); }   // rather no picture than an old status
   w.url = URLScheme.forRunningScript();
-  w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
+  w.refreshAfterDate = next();
+  if (config.runsInWidget) log(family, status, begin, error);
   return w;
 }
 
@@ -165,6 +191,9 @@ if (config.runsInWidget) Script.setWidget(await build(config.widgetFamily || "me
 else {
   const a = new Alert(), on = namesOn();
   a.title = "Agents Office"; a.message = on ? T("Project names are on.") : T("Project names are off.");
+  const sizes = { small: T("small"), medium: T("medium"), large: T("large"), accessoryCircular: T("lock screen circle"), accessoryRectangular: T("lock screen block"), accessoryInline: T("lock screen line") };
+  const last = Object.keys(sizes).map((f) => [f, readLog(f)]).filter(([, g]) => g && g.times && g.times.length).map(([f, g]) => `${sizes[f]} ${when(g.times[g.times.length - 1])}`);
+  if (last.length) a.message += "\n" + T("Last refreshed: {list}.", { list: last.join(", ") });
   for (const k of [T("Show large"), T("Show medium"), T("Show small"), on ? T("Hide project names") : T("Show project names")]) a.addAction(k);
   a.addCancelAction(T("Close"));
   const k = await a.presentSheet();

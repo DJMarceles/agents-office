@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.1
+
+**Changed**
+
+- The iPhone widget fetches its status in a sturdier way. Every size reads it straight from iCloud and uses the newest it can find, gives up waiting after 6 seconds, and still shows the new status when a picture fails.
+- It asks for a refresh every 20 minutes, and every hour at night. The menu in Scriptable shows when each size refreshed last.
+
+**Update**: `git pull` and start the office again. With the widget on, the office puts the new script in iCloud by itself.
+
 ## 0.13.0
 
 **New**

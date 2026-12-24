@@ -68,7 +68,7 @@ The widget answers one question: do I have to act, or can it wait? You need a Ma
 
 Good to know:
 
-- iOS decides when a widget refreshes, usually every 15 to 60 minutes. The widget always shows how old its status is, and gives no verdict when the Mac has been quiet for half an hour.
+- iOS decides when a widget refreshes, usually every 20 to 60 minutes; the widget asks for a turn every 20 minutes, and every hour between midnight and 6. Open the script in Scriptable to see when each size refreshed last. The widget always shows how old its status is, and gives no verdict when the Mac has been quiet for half an hour.
 - It shows numbers, agent hours of today and the names of projects that **wait for you**. Tap the widget to switch those names off; then they do not leave your Mac any more. The lock screen never shows names.
 - An agent that is done keeps waiting on the widget until you respond, for at most three hours.
 - Stop using it: set `iphone_widget` to `false`, then delete the script and the folder *Agents Office* in Scriptable.
@@ -77,7 +77,7 @@ If nothing arrives, look at `widget` in http://127.0.0.1:8765/api/health. `ok` m
 
 ## What is proven and what is not
 
-This is version 0.13; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
+This is version 0.13.1; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
 
 - live status (working, waiting, idle)
 - hours and time savings
