@@ -54,7 +54,8 @@ class CloudBook:
     def _call(self, body=None):
         url, token = external.cloud_settings(self.cfg)
         req = urllib.request.Request(url + "/v1/hours", None if body is None else json.dumps(body).encode(),
-                                     {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+                                     {"Content-Type": "application/json"})
+        req.add_unredirected_header("Authorization", "Bearer " + token)     # never to an address the relay sends us on to
         with urllib.request.urlopen(req, timeout=8) as r:
             return json.loads(r.read(4_000_000))
 

@@ -73,12 +73,16 @@ if __name__ == "__main__":
     main()
 PY
 python3 - <<'PY' || true
-import json, os
+import json, os, sys
 p = os.path.expanduser("~/.claude/settings.json")
 try:
-    s = json.load(open(p))
-except (OSError, ValueError):
+    s = json.load(open(p, encoding="utf-8"))
+    if not isinstance(s, dict):
+        raise ValueError
+except FileNotFoundError:
     s = {}
+except (OSError, ValueError):
+    sys.exit("Agents Office: ~/.claude/settings.json cannot be read, so it was left alone and the hook is not active. Repair that file and run this again.")
 cmd = "python3 " + os.path.expanduser("~/.claude/agents-office/report.py")
 for ev in ("SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure"
            " Notification Stop SubagentStop SessionEnd").split():

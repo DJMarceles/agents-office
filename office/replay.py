@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import time
 
+from .config import ignored
 from .events import TOOL_KINDS, iso, public_events
 from .i18n import t as t_
 from .redact import home_short
@@ -19,7 +20,7 @@ def list_sessions(cfg) -> dict:
         if len(out) >= limit:
             break
         sess = parse_file(f, max_bytes)
-        if not sess or not sess["events"]:
+        if not sess or not sess["events"] or ignored(cfg, sess.get("cwd")):
             continue
         tools = sum(1 for e in sess["events"] if e["kind"] in TOOL_KINDS)
         if tools == 0:
@@ -51,7 +52,7 @@ def load_replay(cfg, sid: str) -> dict | None:
         if session_uid(f["source"], f["path"]) != sid:
             continue
         sess = parse_file(f, max_bytes)
-        if not sess:
+        if not sess or ignored(cfg, sess.get("cwd")):
             return None
         pkey = project_key(sess.get("cwd"))
         repo = gitinfo.repo_info(pkey) if pkey else None
@@ -99,7 +100,7 @@ def _candidates(cfg, since: float | None = None, limit: int | None = None) -> li
         if since is not None and f["mtime"] < since:
             break  # files are sorted by mtime; older ones cannot fall inside the window
         sess = parse_file(f, max_bytes)
-        if not sess or not sess["events"]:
+        if not sess or not sess["events"] or ignored(cfg, sess.get("cwd")):
             continue
         tools = sum(1 for e in sess["events"] if e["kind"] in TOOL_KINDS)
         if tools == 0:

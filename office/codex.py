@@ -73,7 +73,7 @@ def _output_text(out) -> str:
         try:
             j = json.loads(out)
             if isinstance(j, dict):
-                return str(j.get("output", "")) + "\n" + str(j.get("metadata", {}).get("exit_code", ""))
+                return str(j.get("output", "")) + "\n" + str((j.get("metadata") if isinstance(j.get("metadata"), dict) else {}).get("exit_code", ""))
         except ValueError:
             return out
         return out
@@ -144,10 +144,10 @@ def parse_codex(records, path):
                 else:
                     ev = make_event(t, RUNNING, name, name)
             elif ptype == "local_shell_call":
-                act = p.get("action") or {}
+                act = p.get("action") if isinstance(p.get("action"), dict) else {}
                 ev = _shell_event(t, act.get("command"), cwd, "local_shell")
             elif ptype in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
-                tev = pending.pop(p.get("call_id"), None)
+                tev = pending.pop(str(p.get("call_id")), None)
                 sess["last_t"] = t
                 if tev is not None and tev["kind"] == TESTING:
                     res = outcome_of(_output_text(p.get("output")))
@@ -164,7 +164,7 @@ def parse_codex(records, path):
                         continue
                     ev = make_event(t, "prompt")
             if ev is not None and ptype.endswith("_call") and p.get("call_id"):
-                pending[p["call_id"]] = ev
+                pending[str(p["call_id"])] = ev
         elif rtype == "event_msg":
             if ptype in ("task_started", "task_complete", "turn_aborted"):
                 saw_task = True

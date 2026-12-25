@@ -35,7 +35,7 @@ def iter_json(lines):
             continue
         try:
             obj = json.loads(ln)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(obj, dict):
             yield obj
@@ -60,7 +60,13 @@ def cached_parse(path: str, max_bytes: int, parser, tag: str = ""):
         result = parser(iter_json(lines), path)
     except OSError:
         return None
+    except Exception as exc:  # noqa: BLE001 - a log we do not understand may never empty the whole office
+        print(f"Log skipped: {type(exc).__name__}", flush=True)
+        result = None                              # remembered: read again only when the log changes
     if result is not None:
+        for field in ("session_id", "cwd", "branch", "model", "parent_id"):
+            if not isinstance(result.get(field, ""), str):
+                result[field] = None
         result["truncated"] = st.st_size > max_bytes
         result["mtime"] = st.st_mtime
     with _lock:

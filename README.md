@@ -112,7 +112,7 @@ If nothing arrives, look at `widget` in http://127.0.0.1:8765/api/health. `ok` m
 
 ## What is proven and what is not
 
-This is version 0.14.0; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
+This is version 0.14.1; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
 
 - live status (working, waiting, idle)
 - hours and time savings

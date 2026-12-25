@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from urllib.parse import urlparse
 
 from .events import iso
 from .i18n import t as t_
@@ -108,7 +109,8 @@ def cloud_settings(cfg) -> tuple[str, str]:
         with open(cfg.get("cloud_file") or "", encoding="utf-8") as fh:
             d = json.load(fh)
         url = str(d.get("url") or "")
-        if url.startswith("https://") or url.startswith("http://127.0.0.1"):
+        to = urlparse(url)
+        if to.hostname and (to.scheme == "https" or to.scheme == "http" and to.hostname == "127.0.0.1"):      # the key only goes over https, or stays on this computer
             return url.rstrip("/"), str(d.get("token") or "")
     except (OSError, ValueError, AttributeError):
         pass
@@ -119,7 +121,8 @@ def relay(cfg):
     url, token = cloud_settings(cfg)
     if not url:
         raise FileNotFoundError("cloud.json")
-    req = urllib.request.Request(url + "/v1/status", headers={"Authorization": "Bearer " + token})
+    req = urllib.request.Request(url + "/v1/status")
+    req.add_unredirected_header("Authorization", "Bearer " + token)     # never to an address the relay sends us on to
     with urllib.request.urlopen(req, timeout=8) as r:
         d = json.loads(r.read(1_000_000))
     skew = time.time() - float(d["now"])

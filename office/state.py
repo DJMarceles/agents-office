@@ -397,6 +397,8 @@ def build_state(cfg, now: float | None = None, keep: dict | None = None, ext: di
 
     # Git projects without sessions join in if there are rooms left
     for r in gitinfo.scan(cfg.get("project_dirs") or []):
+        if ignored(cfg, r["path"]):
+            continue
         proj = ensure_project(r["path"])
         proj["last_activity"] = max(proj["last_activity"] or 0, r["t"])
 

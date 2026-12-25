@@ -1,7 +1,7 @@
 // Agents Office · Privacy mode: everything recognisable is replaced before it reaches the screen.
 // Works with a list of fields that ARE allowed; every other text field becomes empty. A new field therefore never leaks by accident.
 const KEEP = new Set(["mode", "generated_at", "kind", "role", "status", "activity", "place", "ts", "last_ts", "label", "test_result", "result", "day", "source", "provider", "state",
-  "start", "end", "real_start", "real_end", "real_timestamp", "id", "agent_id", "session_uid", "room", "project_id", "recommended", "note"]);
+  "start", "end", "real_start", "real_end", "real_timestamp", "id", "agent_id", "session_uid", "room", "project_id", "recommended", "note", "how"]);
 const PROV = { claude: "Claude", codex: "Codex" }, BOTS = new Set(["Muse", "Dots", "Grok Bot"]);
 export const WORDS = { Project: "Project", Category: "Category", Bot: "Bot" };   // the page puts its own language in here
 const seen = { Project: new Map(), Category: new Map(), Bot: new Map() };

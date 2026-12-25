@@ -54,3 +54,10 @@ def test_hours_page_reads_privacy_mode_the_way_the_office_writes_it():
         office, hours = a.read(), h.read()
     assert 'localStorage.setItem(k, v ? "1" : "0")' in office and 'remember("office.mask", on)' in office
     assert 'localStorage.getItem("office.mask") === "1"' in hours and 'addEventListener("storage"' in hours
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_project_on_leave_keeps_the_way_to_come_back():
+    row = {"id": "p-0a1b", "name": "secretproject", "path": "~/secretproject", "missing": True, "how": "cloud", "link": "secret", "sessions": [{"id": "s-1", "how": "resume"}]}
+    out = mask({"projects": [row]})
+    assert out["projects"][0]["how"] == "cloud" and out["projects"][0]["sessions"][0]["how"] == "resume" and "secret" not in json.dumps(out)

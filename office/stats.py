@@ -74,7 +74,7 @@ def typed_by_human(ln: bytes) -> bool:
         if isinstance(c, list):
             c = next((b.get("text") for b in c if isinstance(b, dict) and b.get("type") == "text"), "")
         return isinstance(c, str) and bool(c.strip()) and not c.lstrip().startswith(_NOT_TYPED)
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return False
 
 
@@ -88,7 +88,7 @@ def started_by_machine(ln: bytes) -> bool:
         o = json.loads(ln)
         p = o.get("payload") or {}
         return o.get("type") == "session_meta" and (isinstance(p.get("source"), dict) or p.get("source") in ("exec", "mcp") or p.get("thread_source") not in (None, "user"))
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return False
 
 
@@ -204,6 +204,7 @@ class Stats:
         self.costs = CostDesk(cfg.get("hours_dir") or "", self.book, self.usage, project_id, project_name, load_json, save_json, cfg.get("currency") or "EUR", helper=lambda k: helper_name(cfg, k))
         self.clouds = CloudBook(cfg.get("hours_dir") or "", cfg, project_id, load_json, save_json)
         self.ready, self.result = False, None
+        self._said: set = set()
 
     # ---- categories (clients, internal, ...)
     def parts(self) -> list[str]:
@@ -284,10 +285,14 @@ class Stats:
                 continue
             try:
                 new = scan_log(f["path"], rec or {})
+                new["key"] = self.project_key(new["cwd"])
             except OSError:
                 self.usage.missed = True
                 continue
-            new["key"] = self.project_key(new["cwd"])
+            except Exception as exc:  # noqa: BLE001 - one strange log may not stop the count of all others
+                self.usage.missed = True
+                self._say(f["path"], f"One log is not counted: {type(exc).__name__}")
+                continue
             if not ignored(self.cfg, new["cwd"]):
                 self.book.note(f["path"], f["source"], f["sub"], new)
             with self.lock:
@@ -300,6 +305,7 @@ class Stats:
         self.book.save()
         self._try(self.costs.diary, now)
         low = int(oldest // SLOT)
+        found = gitinfo.scan(self.cfg.get("project_dirs") or [])      # can take seconds while macOS asks for permission: never inside the lock
         with self.lock:
             for p, rec in list(self.files.items()):
                 rec["slots"] = [s for s in rec["slots"] if s >= low]
@@ -311,16 +317,23 @@ class Stats:
                 c["slots"] = [s for s in c["slots"] if int(s.split("|")[0]) >= low]
                 if not c["slots"]:
                     del self.cloud[k]
-            repos = {r["path"] for r in gitinfo.scan(self.cfg.get("project_dirs") or [])}
-            repos |= {r["key"] for r in self.files.values() if r.get("key")}
+            repos = {r["path"] for r in found} | {r["key"] for r in self.files.values() if r.get("key")}
         for repo in sorted(repos):
-            if os.path.exists(os.path.join(repo, ".git")):
-                self.commits[repo] = {**{h: t for h, t in self.commits.get(repo, {}).items() if t >= oldest}, **dict(patience.ask("commits", repo, commits, (), wait=40))}
+            if not ignored(self.cfg, repo) and os.path.exists(os.path.join(repo, ".git")):
+                new = {**{h: t for h, t in self.commits.get(repo, {}).items() if t >= oldest}, **dict(patience.ask("commits", repo, commits, (), wait=40))}
+                with self.lock:                                       # the page may be adding up right now
+                    self.commits[repo] = new
         self.summarize(now)
         self.ready = True
         if self.path:
             with self.lock:
                 save_json(self.path, {"files": self.files, "cloud": self.cloud, "commits": self.commits})
+
+    def _say(self, about: str, text: str):
+        """Once per problem, not every minute again. Never a path or text from a log."""
+        if about not in self._said:
+            self._said.add(about)
+            print(text, flush=True)
 
     @staticmethod
     def _try(step, *args):
@@ -441,6 +454,8 @@ class Stats:
                     add(row(here) if here else row(key, c["name"]), slots)
             seen = set()
             for key, cs in self.commits.items():
+                if ignored(self.cfg, key):
+                    continue
                 for h, t in cs.items():
                     if h in seen:
                         continue  # the same commit in a second copy of the repo
@@ -491,8 +506,8 @@ class Stats:
             while True:
                 try:
                     self.collect()
-                except Exception:  # noqa: BLE001 - the scoreboard must never bring down the office
-                    pass
+                except Exception as exc:  # noqa: BLE001 - the scoreboard must never bring down the office
+                    self._say(type(exc).__name__, f"Scoreboard not updated: {type(exc).__name__}")
                 time.sleep(every)
         threading.Thread(target=loop, daemon=True).start()
 

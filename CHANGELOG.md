@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.14.1
+
+**Fixed**
+
+- One log with an unexpected line no longer leaves the whole office, the replay or the scoreboard empty. That one log is skipped and the window of the office says so.
+- Folders in `ignore_dirs` now also stay out of the replay, the rooms and the commits on the scoreboard. Before, only their agents were left out.
+- `start.command` uses the `port` from your settings, as the Mac app already did.
+- The office answers during the count on a computer where macOS still waits for your permission to open a folder.
+- `cloud/install.sh` leaves a `~/.claude/settings.json` that it cannot read alone, instead of starting a new one.
+- `mac-app/install.sh` with a folder such as `Apps` puts the app there from where you are, not inside `mac-app/`.
+- In privacy mode, cloud projects on leave no longer say that they cannot come back.
+- The key of your own relay is only sent over https or to this computer itself, and never along to another address.
+
+**Update**: `git pull`, start the office again and reload the page. The Mac app does not need to be built again.
+
 ## 0.14.0
 
 **New**

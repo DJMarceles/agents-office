@@ -17,7 +17,7 @@ import signal
 import sys
 import threading
 import time
-from datetime import date
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -186,6 +186,17 @@ def make_handler(cfg, builder: StateBuilder):
             # One POST per connection. Otherwise a website could hide a second request in the part of the body that we do not read,
             # and write the Host and Origin of that one itself.
             self.close_connection = True
+            try:
+                self._post()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as exc:  # noqa: BLE001 - last safety net, as in do_GET
+                try:
+                    self._json({"error": type(exc).__name__}, 500)
+                except OSError:
+                    pass
+
+        def _post(self):
             origin, host = self.headers.get("Origin") or "", self.headers.get("Host") or ""
             if not self._host_ok() or origin != "http://" + host \
                     or (self.headers.get("Content-Type") or "").split(";")[0] != "application/json":
@@ -229,7 +240,8 @@ def make_handler(cfg, builder: StateBuilder):
             if self.path in ("/api/hours", "/api/costs") and builder.stats and isinstance(body, dict):
                 try:
                     first, last = (date.fromisoformat(str(body.get(k))) for k in ("from", "to"))
-                except ValueError:
+                    last + timedelta(1)                       # the very last day of the calendar has no next day
+                except (ValueError, OverflowError):
                     return self._json({"error": i18n.t("Choose a valid period")}, 400)
                 if not 0 <= (last - first).days <= 1100:
                     return self._json({"error": i18n.t("Choose a period of at most three years")}, 400)

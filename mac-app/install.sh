@@ -3,6 +3,7 @@
 # Needs macOS 14 or newer and Apple's command line tools (xcode-select --install). Nothing is downloaded.
 # You run this once. Updating the office (git pull) does not need a new app, and every new build makes macOS ask for its permissions again.
 set -euo pipefail
+case "${1:-}" in ""|/*) ;; *) set -- "$PWD/$1";; esac      # a folder is meant from where you are now
 cd "$(dirname "$0")"
 OFFICE="$(cd .. && pwd -P)"
 NAME="Agents Office"; ID="local.agents-office"

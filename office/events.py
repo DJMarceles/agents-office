@@ -13,6 +13,17 @@ LABELS = {
 
 
 def parse_ts(value) -> float | None:
+    try:
+        t = _seconds(value)
+    except (ValueError, OverflowError):
+        return None
+    return t if t is not None and 0 <= t < LAST else None       # not a real time: treat it as missing
+
+
+LAST = 253402214400     # 31 December 9999, the last day Python can write as a date
+
+
+def _seconds(value) -> float | None:
     if value is None:
         return None
     if isinstance(value, (int, float)):
@@ -22,10 +33,7 @@ def parse_ts(value) -> float | None:
         return None
     if s.endswith("Z"):
         s = s[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(s)
-    except ValueError:
-        return None
+    dt = datetime.fromisoformat(s)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.timestamp()
