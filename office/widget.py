@@ -12,7 +12,7 @@ import shutil
 import threading
 import time
 
-from . import i18n
+from . import i18n, patience
 
 VERSION = 1
 SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "widget")
@@ -121,10 +121,14 @@ class Widget:
         # we never make the Scriptable folder itself: without it the app is not on the phone, or iCloud does not sync
         if not self.folder or not os.path.isdir(os.path.dirname(self.folder)):
             return False
+        st = self.builder.get()
+        with patience.watched("widget", self.folder):     # macOS may first ask you about iCloud Drive
+            return self._write(st)
+
+    def _write(self, st: dict) -> bool:
         if not self.placed:
             install(self.folder)
             self.placed = True
-        st = self.builder.get()
         if (st.get("stats") or {}).get("loading"):
             return False
         alive = {i for i, p in self.builder.priv.get("agents", {}).items() if p.get("pid")}

@@ -25,6 +25,9 @@ jobs:
         with: { node-version: "24" }
       - run: python -m pip install pytest
       - run: python -m pytest -q
+      - name: Build the Mac app
+        if: runner.os == 'macOS'
+        run: mac-app/install.sh "$RUNNER_TEMP/app"
       - name: Start with sample data, as in the README
         run: |
           python server.py --demo --port 8799 & pid=$!

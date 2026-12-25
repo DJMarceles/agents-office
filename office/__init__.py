@@ -1,3 +1,3 @@
 """Agents Office: a visual office for your coding agents (Python standard library only)."""
 
-__version__ = "0.13.1"
+__version__ = "0.14.0"

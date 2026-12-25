@@ -10,6 +10,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from urllib.parse import quote
 
@@ -49,7 +50,7 @@ end tell''',
 end tell''',
 }
 NO_PERMISSION = ("macOS still blocks this. Allow it in System Settings > Privacy & Security > Automation, "
-                 "under Terminal or Python.")
+                 "under Agents Office, Terminal or Python.")
 
 
 class OpenError(Exception):
@@ -104,6 +105,15 @@ def how(a: dict) -> str:
     return "app" if a.get("pid") else "resume"
 
 
+def _script(cmd: str) -> str:
+    """A small file for the Terminal that cleans itself up. Unlike AppleScript this needs no permission from macOS."""
+    fd, path = tempfile.mkstemp(prefix="agents-office-", suffix=".command")      # only readable by you
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(f'#!/bin/zsh\nrm -f -- "$0"\n{cmd}\nexec zsh -l\n')
+    os.chmod(path, 0o700)
+    return path
+
+
 def open_agent(a: dict) -> str:
     mode = how(a)
     if mode == "codex":
@@ -112,8 +122,7 @@ def open_agent(a: dict) -> str:
         _run(["open", "codex://threads/" + a["resume_id"]])
         return t_("Opened in the Codex app.")
     if mode == "resume":
-        cmd = resume_command(a).replace("\\", "\\\\").replace('"', '\\"')
-        _run(["osascript", "-e", f'tell application "Terminal"\nactivate\ndo script "{cmd}"\nend tell'])
+        _run(["open", "-a", "Terminal", _script(resume_command(a))])
         return t_("Session resumed in a new Terminal window.")
     app = owner_app(a["pid"])
     if not app:
@@ -124,6 +133,23 @@ def open_agent(a: dict) -> str:
             return t_("The window is now in front.")
     _run(["open", "-a", app])
     return t_("{app} is now in front. Pick the session there yourself.", app=name)
+
+
+def recall(t: dict | None, live: dict | None = None) -> str:
+    """Come back: open the old conversation, or prepare a new one in the same folder. Nothing is ever sent."""
+    if sys.platform != "darwin":
+        raise OpenError(t_("Opening windows only works on a Mac."))
+    if not t:
+        raise OpenError(t_("The office no longer knows this project."))
+    if not os.path.isdir(t["folder"]):
+        raise OpenError(t_("The project folder no longer exists on this computer, so coming back is not possible."))
+    a = t.get("agent")
+    if a:
+        return open_agent({**a, **(live or {})}) + " " + t_("Give your instruction and the agent goes back to work.")
+    folder, ask = quote(t["folder"], safe=""), quote(t["ask"], safe="")
+    codex = t["kind"] == "codex"
+    _run(["open", f"codex://threads/new?path={folder}&prompt={ask}" if codex else f"claude://code/new?folder={folder}&q={ask}"])
+    return t_("The old conversation is gone. A new one is ready in {app}; read the question and send it yourself.", app="Codex" if codex else "Claude")
 
 
 def open_project(path: str, action: str) -> str:

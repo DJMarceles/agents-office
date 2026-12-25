@@ -25,6 +25,7 @@ All in `data/`, on your computer, outside git:
 - `hours/own-prices.json`: your own prices and what you pay per month
 - `hours/projects.json`: names and kind of space you chose per project
 - `hours/cloud-hours.json`: only with your own relay; times, project names and session numbers of cloud work
+- `hours/leave.json`: which projects you marked as finished, links you added yourself and when each of your bots last reported
 - `categories.json`: which project belongs to which category
 
 These files hold times, counts, amounts you filled in and project folders. No prompts, answers or code.
@@ -39,6 +40,18 @@ Nothing by default. Four settings change that, and all four are off:
 - `iphone_widget`: writes one small file, `status.json`, to the folder of the Scriptable app in your own iCloud Drive, which Apple syncs to your devices. It holds numbers of agents, agent hours of the last seven days and the names of at most six projects that wait for you. Never files, commands, costs or other project names. Switch the names off by tapping the widget. The widget itself keeps the last 60 times it refreshed, per size, with the time of the status and a possible error message, on the iPhone and in the same iCloud folder (`refreshed-<size>.json`). No names. These files stay there until you delete them.
 
 The hook in `cloud/` sends from a cloud environment to your relay: project name, session number and kind of work. The relay keeps the times worked until the office has fetched them, at most 90 days. See [docs/cloud.md](docs/cloud.md).
+
+## What it opens
+
+Only when you click, and only on a Mac except for web links:
+
+- *Open* and *Come back* bring a window to the front, open the Codex app, or open a Terminal window that runs `claude --resume` in the folder of the project. For that last one the office writes a small file in your own temporary folder, which removes itself as soon as it runs. The browser only sends the number of a project; the office looks up the folder and session itself.
+- If the old conversation is gone, a new one opens with a question ready for you. You decide whether to send it.
+- Links you add yourself must be `https` and go to claude.ai, chatgpt.com, grok.com or meta.ai.
+
+## The Mac app
+
+`mac-app/install.sh` builds the app from `mac-app/main.swift` on your own Mac and downloads nothing. The app is a window on `http://127.0.0.1`: it opens other links in your normal browser and holds no keys. It starts the office from the folder you installed it from, and only stops a program if that turns out to be Agents Office. The office gets the permissions you give the app: macOS asks per folder, and separately before the app may bring a Terminal window to the front. The office only reads those folders. The app has no signature of a known developer, because it was built by you. Its log is `~/Library/Logs/Agents Office.log`.
 
 ## What protects you
 

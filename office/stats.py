@@ -19,7 +19,7 @@ import threading
 import time
 from datetime import timedelta
 
-from . import gitinfo
+from . import gitinfo, patience
 from .cloudhours import CloudBook
 from .config import helper_name, ignored
 from .costs import CostDesk
@@ -315,7 +315,7 @@ class Stats:
             repos |= {r["key"] for r in self.files.values() if r.get("key")}
         for repo in sorted(repos):
             if os.path.exists(os.path.join(repo, ".git")):
-                self.commits[repo] = {**{h: t for h, t in self.commits.get(repo, {}).items() if t >= oldest}, **dict(commits(repo))}
+                self.commits[repo] = {**{h: t for h, t in self.commits.get(repo, {}).items() if t >= oldest}, **dict(patience.ask("commits", repo, commits, (), wait=40))}
         self.summarize(now)
         self.ready = True
         if self.path:

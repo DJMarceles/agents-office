@@ -544,7 +544,8 @@ function corridorDecor(g, S, colliders, xT = W / 2) {
   if (xT > 10) plant(g, S, 9.6, D / 2 - 0.45, 0.8, 5, "terra");
 }
 
-function groundFloor(g, S, bots, out, colliders, dimBots) {
+export const LEAVE_BOARD = { x: -8.5, z: -0.6, ry: 0.42 };
+function groundFloor(g, S, bots, out, colliders, dimBots, leaveTex) {
   const T = textures();
   const z0 = -D / 2 + WT, z1 = D / 2 - 0.08;
   // floors: reception (stone), coffee bar (wood), bot team (carpet)
@@ -575,6 +576,13 @@ function groundFloor(g, S, bots, out, colliders, dimBots) {
   rbox(ct, 0.36, 0.04, 0.26, S.get("#F8FAFC"), 0.1, 0.48, -0.05, { r: 0.01, ry: 0.4 });
   cyl(ct, 0.05, 0.045, 0.11, S.get(C.accent), -0.2, 0.48, 0.1, { seg: 12 });
   colliders.push([-14.6, -13.4, -0.3, 2.5], [-13.3, -10.9, -1.3, -0.4], [-12.8, -11.6, 0.6, 1.8]);
+  // departure board: how many projects are on leave or on holiday (click opens the list)
+  const lb = new THREE.Group(); lb.position.set(LEAVE_BOARD.x, 0, LEAVE_BOARD.z); lb.rotation.y = LEAVE_BOARD.ry; g.add(lb);
+  for (const s of [-1, 1]) { cyl(lb, 0.04, 0.04, 0.8, S.get("#334155"), s * 1.2, 0, -0.04, { seg: 10 }); rbox(lb, 0.12, 0.05, 0.6, S.get("#334155"), s * 1.2, 0, -0.04, { r: 0.02 }); }
+  rbox(lb, 3.2, 1.72, 0.12, S.get("#1E293B", { rough: 0.4 }), 0, 0.7, -0.07, { r: 0.05 });
+  const face = signPlane(lb, S, leaveTex, 3.04, 1.56, 0, 1.56, 0.0);
+  face.userData.pick = "leave";
+  colliders.push([LEAVE_BOARD.x - 1.6, LEAVE_BOARD.x + 1.6, LEAVE_BOARD.z - 0.8, LEAVE_BOARD.z + 0.8]);
   tallPlant(g, S, -14.4, -2.6, 1); tallPlant(g, S, -7.2, -6.2, 4);
   plant(g, S, -7.3, 5.9, 1.2, 6, "terra");
   // --- coffee bar
@@ -877,7 +885,7 @@ export function floorPlan(offices, studios) {
   return plan;
 }
 
-export function buildOffice({ rooms, studios = [], bots, minDesks = 1, dimBots = false, warTex }) {
+export function buildOffice({ rooms, studios = [], bots, minDesks = 1, dimBots = false, warTex, leaveTex }) {
   const root = new THREE.Group();
   const scopes = [];
   const mk = (name) => { const s = new MatScope(name); s.dimScope = new MatScope(name + "-dim", { dim: true }); scopes.push(s, s.dimScope); return s; };
@@ -897,7 +905,7 @@ export function buildOffice({ rooms, studios = [], bots, minDesks = 1, dimBots =
     if (F.kind === "ground") {
       walls = shell(content, S, i, { door: [-11.15, -8.45], sideDoor: [2.9, 4.7] });
       canopy(content, S);
-      groundFloor(content, S, bots, out, colliders, dimBots);
+      groundFloor(content, S, bots, out, colliders, dimBots, leaveTex);
       out.garden = buildGarden(content, S, colliders);
       colliders.push([W / 2 - 0.3, W / 2 + 0.1, -D / 2, 2.9], [W / 2 - 0.3, W / 2 + 0.1, 4.7, D / 2 + 3]);
     } else if (F.kind === "war") {
@@ -970,6 +978,28 @@ export function drawWarScreen(tex, d) {
     ctx.fillStyle = col; roundRect(ctx, x + 20, y + 22, 14, 14, 7); ctx.fill();
     ctx.fillStyle = "#CBD5E1"; ctx.font = `600 26px ${FONT}`; ctx.fillText(lab, x + 46, y + 36);
     ctx.fillStyle = "#FFFFFF"; ctx.font = `800 86px ${FONT}`; ctx.fillText(n == null ? "—" : String(n), x + 20, y + 132);
+  });
+  tex.needsUpdate = true;
+}
+
+// Departure board in the reception. Only drawn again when a number changes.
+export function leaveBoardTex() {
+  return canvasTex(1024, 526, () => {});
+}
+export function drawLeaveBoard(tex, d) {
+  const sig = JSON.stringify(d ?? null);
+  if (tex.userData.sig === sig) return;
+  tex.userData.sig = sig;
+  const ctx = tex.userData.ctx, w = 1024, h = 526;
+  ctx.fillStyle = "#0B1222"; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = C.accent; ctx.fillRect(0, 0, w, 96);
+  ctx.fillStyle = "#FFFFFF"; ctx.font = `800 58px ${FONT}`; ctx.fillText(t("Departures"), 40, 68);
+  ctx.font = `650 32px ${FONT}`; ctx.textAlign = "right"; ctx.fillText(t("click for the list"), w - 40, 62); ctx.textAlign = "left";
+  [[t("on leave"), d?.leave, "#FBBF24"], [t("on holiday"), d?.holiday, "#38BDF8"]].forEach(([label, n, col], i) => {
+    const y = 126 + i * 196;
+    ctx.fillStyle = "rgba(148,163,184,.13)"; roundRect(ctx, 40, y, w - 80, 172, 22); ctx.fill();
+    ctx.fillStyle = "#FFFFFF"; ctx.font = `800 128px ${FONT}`; ctx.textAlign = "right"; ctx.fillText(n == null ? "…" : String(n), 300, y + 131); ctx.textAlign = "left";
+    ctx.fillStyle = col; ctx.font = `750 74px ${FONT}`; ctx.fillText(label, 350, y + 112);
   });
   tex.needsUpdate = true;
 }

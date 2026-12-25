@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.14.0
+
+**New**
+
+- **On leave and on holiday.** Projects that have been quiet for a day or more are on a departure board in the reception and in a list. *Come back* reopens the conversation, *Finished* takes a project off the list, and you can add your own project with a link. See [On leave and on holiday](README.md#on-leave-and-on-holiday).
+- **A Mac app.** The office in your Dock, with its own icon and window. You build it on your own Mac with `mac-app/install.sh`. See [As a Mac app](README.md#as-a-mac-app).
+
+**Changed**
+
+- The office no longer stands still while macOS waits for your permission to open Documents, Desktop, Downloads or iCloud Drive. It shows what it knows and says at the top which folder it is waiting for.
+- Resuming a Claude session opens a Terminal window without asking for the *Automation* permission first.
+- A session that you only opened, without doing anything in it, no longer counts as work.
+
+**Update**: `git pull`, start the office again and reload the page. Your settings and `data/` stay as they are.
+
 ## 0.13.1
 
 **Changed**

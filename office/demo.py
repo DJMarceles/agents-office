@@ -6,6 +6,7 @@ mode cannot read your own logs, projects or settings, not even by accident.
 from __future__ import annotations
 
 import atexit
+import hashlib
 import json
 import os
 import random
@@ -34,6 +35,15 @@ PROJECTS = [("bakery-webshop", "Clients", 6, 3, ["src/cart.ts", "src/checkout/pa
 STAFF = [(0, "claude", "busy"), (0, "codex", "busy"), (1, "claude", "busy"), (1, "claude", "waiting"), (2, "claude", "busy"),
          (3, "codex", "busy"), (3, "claude", "busy"), (4, "codex", "waiting"), (5, "claude", "break"), (6, "codex", "break"), (7, "claude", "break"),
          (8, "codex", "busy")]
+# projects nobody touched for a while: folder, category, kind, days silent, stopped in the middle of the work, changed files left, files
+QUIET = [("recipe-cards", "Products", "claude", 1.4, False, 0, ["cards/print.ts", "cards/units.ts"]),
+         ("ferry-timetable", "Clients", "codex", 2.2, True, 2, ["times/parse.py", "times/season.py", "tests/test_times.py"]),
+         ("intake-form", "Clients", "claude", 3.3, False, 3, ["form/steps.tsx", "form/check.ts", "form/send.ts"]),
+         ("choir-planner", "Internal", "claude", 5.6, False, 0, ["plan/rehearsals.rb", "plan/seats.rb"]),
+         ("bike-rental-map", "Clients", "claude", 9, True, 1, ["map/stations.vue", "map/route.vue"]),
+         ("wine-cellar", "Products", "codex", 13, False, 0, ["cellar/stock.go", "cellar/labels.go"]),
+         ("photo-sorter", "Products", "claude", 19, False, 0, ["sort/dates.py", "sort/places.py"]),
+         ("old-newsletter", "Internal", "codex", 27, False, 0, ["send/list.ts"])]
 SUBJECTS = ["Add empty state", "Fix rounding in totals", "Split the form into steps", "Cover the edge cases with tests", "Speed up the first load",
             "Clean up unused code", "Show a clear error message", "Update the copy", "Add keyboard navigation", "Handle time zones"]
 
@@ -157,17 +167,21 @@ class Sample:
         atexit.register(self.close)
         self._repos()
         self._history()
+        self._quiet(random.Random(seed + 1))
         self._today()
         data = os.path.join(self.home, "data")
         os.makedirs(os.path.join(data, "hours"))
         with open(os.path.join(data, "hours", "own-prices.json"), "w", encoding="utf-8") as fh:    # invented subscriptions
             json.dump({"prices": [], "months": {time.strftime("%Y-%m", time.localtime(time.time() - 40 * 86400)): {"claude": 100, "codex": 50}}}, fh)
         self._cloud_hours(os.path.join(data, "hours", "cloud-hours.json"))
+        with open(os.path.join(data, "hours", "leave.json"), "w", encoding="utf-8") as fh:      # an own link and one project ticked off
+            json.dump({"done": {"p-" + hashlib.sha1(os.path.join(self.home, "Projects", "old-newsletter").encode()).hexdigest()[:10]: time.time() - 20 * 86400},
+                       "links": {"l-0123456789": {"name": "Logo ideas", "url": "https://chatgpt.com/", "t": time.time() - 11 * 86400}}, "bots": {}}, fh)
         self.cfg = {**DEFAULTS, "company": "Example Studio", "sample": True, "stats": True, "claude_projects_dir": os.path.join(self.home, ".claude/projects"),
                     "codex_sessions_dir": os.path.join(self.home, ".codex/sessions"), "project_dirs": [os.path.join(self.home, "Projects")], "ignore_dirs": [],
                     "bots_file": "", "cloud": True, "cloud_file": "sample", "stats_file": os.path.join(data, "scoreboard.json"),
                     "categories_file": os.path.join(data, "categories.json"), "hours_dir": os.path.join(data, "hours"),
-                    "categories": {c: [p[0] for p in PROJECTS if p[1] == c] for c in ("Clients", "Products", "Internal")}, "language": self._language()}
+                    "categories": {c: [p[0] for p in (*PROJECTS, *QUIET) if p[1] == c] for c in ("Clients", "Products", "Internal")}, "language": self._language()}
         procs.live_processes = lambda max_age=3.0: self.procs
         procs.session_pids = lambda folder, live: self.pids
         external.relay = lambda cfg: self._cloud()
@@ -208,23 +222,40 @@ class Sample:
     def _repos(self):
         now = time.time()
         for name, _, per_week, _, files in PROJECTS:
-            path = os.path.join(self.home, "Projects", name)
-            for f in files:
-                os.makedirs(os.path.dirname(os.path.join(path, f)), exist_ok=True)
-            times = sorted(now - self.rnd.uniform(0.02, 29) * 86400 for _ in range(per_week * 6))
-            stream = ["blob\nmark :1\ndata 7\nsample\n\n"]
-            for i, t in enumerate(times):
-                msg = self.rnd.choice(SUBJECTS)
-                who = f"Sample <you@example.com> {int(t)} +0000"
-                stream.append(f"commit refs/heads/main\nauthor {who}\ncommitter {who}\ndata {len(msg)}\n{msg}\n" + "".join(f"M 100644 :1 {f}\n" for f in files) * (i == 0) + "\n")
-            try:
-                for args, text in ((["init", "-q", "-b", "main"], None), (["config", "user.email", "you@example.com"], None), (["fast-import", "--quiet"], "".join(stream)), (["reset", "-q", "--hard", "main"], None)):
-                    subprocess.run(["git", "-C", path, *args], input=text, text=True, capture_output=True, timeout=20, check=True)
-            except (OSError, subprocess.SubprocessError):
-                continue  # without git: the office works, only branches and commits are missing
-            for f in files[:self.rnd.randint(0, 3)]:
-                with open(os.path.join(path, f), "a", encoding="utf-8") as fh:
-                    fh.write("changed\n")
+            self._repo(name, files, sorted(now - self.rnd.uniform(0.02, 29) * 86400 for _ in range(per_week * 6)), self.rnd)
+
+    def _repo(self, name: str, files: list, times: list, rnd, changed: int | None = None):
+        path = os.path.join(self.home, "Projects", name)
+        for f in files:
+            os.makedirs(os.path.dirname(os.path.join(path, f)), exist_ok=True)
+        stream = ["blob\nmark :1\ndata 7\nsample\n\n"]
+        for i, t in enumerate(times):
+            msg = rnd.choice(SUBJECTS)
+            who = f"Sample <you@example.com> {int(t)} +0000"
+            stream.append(f"commit refs/heads/main\nauthor {who}\ncommitter {who}\ndata {len(msg)}\n{msg}\n" + "".join(f"M 100644 :1 {f}\n" for f in files) * (i == 0) + "\n")
+        try:
+            for args, text in ((["init", "-q", "-b", "main"], None), (["config", "user.email", "you@example.com"], None), (["fast-import", "--quiet"], "".join(stream)), (["reset", "-q", "--hard", "main"], None)):
+                subprocess.run(["git", "-C", path, *args], input=text, text=True, capture_output=True, timeout=20, check=True)
+        except (OSError, subprocess.SubprocessError):
+            return  # without git: the office works, only branches and commits are missing
+        for f in files[:rnd.randint(0, 3) if changed is None else changed]:
+            with open(os.path.join(path, f), "a", encoding="utf-8") as fh:
+                fh.write("changed\n")
+
+    def _quiet(self, rnd):
+        """Projects that are on leave or on holiday."""
+        now = time.time()
+        for name, part, kind, silent, stopped, changed, files in QUIET:
+            end = now - silent * 86400
+            self._repo(name, files, [end - 3 * 86400 + i * 86400 for i in range(3)], rnd, changed)
+            for start in (end - 2.2 * 86400, end - 5400):
+                last = start != end - 2.2 * 86400
+                log = _Log(self.home, (name, part, 0, 0, files), kind, start, rnd)
+                log.work(start, end if last else start + 3000)
+                if last and stopped:
+                    log.prompt(log.last + 30)
+                    log.tool(log.last + 20)
+                log.flush()
 
     def _history(self):
         midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -244,8 +275,9 @@ class Sample:
         self.live, self.pids, self.procs = [], {}, []
         for i, (n, kind, state) in enumerate(STAFF):
             start = now - self.rnd.uniform(35, 150) * 60
-            log = _Log(self.home, PROJECTS[n], kind, start, self.rnd)
             until = now - {"busy": 6, "waiting": self.rnd.uniform(60, 400), "break": self.rnd.uniform(1500, 9000)}[state]
+            start = min(start, until - 1800)        # everyone in the office did some work first
+            log = _Log(self.home, PROJECTS[n], kind, start, self.rnd)
             log.work(max(start, until - 5400) if state == "break" else start, until, finish=state != "busy")
             if state == "busy":
                 if log.lines and '"end_turn"' in log.lines[-1] or '"task_complete"' in log.lines[-1]:
@@ -275,6 +307,8 @@ class Sample:
             a = time.time() - (i + 1) * day * 0.9
             name = "" if i == 2 else ("fleet-dashboard", "garden-planner")[i % 2]
             rows[f"sample{i}:"] = [[int(a * 1000), int((a + self.rnd.uniform(12, 70) * 60) * 1000), name, ""]]
+        a = time.time() - 4.5 * day
+        rows["quiet1:"] = [[int(a * 1000), int((a + 2400) * 1000), "ticket-counter", ""]]
         with open(path, "w", encoding="utf-8") as fh:
             json.dump({"since": int((time.time() - 25 * day) * 1000), "links": {}, "rows": rows}, fh)
 

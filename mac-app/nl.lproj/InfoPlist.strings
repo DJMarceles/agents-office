@@ -1,0 +1,6 @@
+"NSAppleEventsUsageDescription" = "Om het Terminal-venster van een agent naar voren te halen als je erop klikt.";
+"NSDocumentsFolderUsageDescription" = "Om te zien aan welke projecten in Documenten wordt gewerkt. Het kantoor leest alleen.";
+"NSDesktopFolderUsageDescription" = "Om te zien aan welke projecten op je bureaublad wordt gewerkt. Het kantoor leest alleen.";
+"NSDownloadsFolderUsageDescription" = "Om te zien aan welke projecten in Downloads wordt gewerkt. Het kantoor leest alleen.";
+"NSRemovableVolumesUsageDescription" = "Om te zien aan welke projecten op deze schijf wordt gewerkt. Het kantoor leest alleen.";
+"NSNetworkVolumesUsageDescription" = "Om te zien aan welke projecten op deze netwerkschijf wordt gewerkt. Het kantoor leest alleen.";

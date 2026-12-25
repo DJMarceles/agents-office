@@ -6,6 +6,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from . import patience
 from .redact import short
 
 _cache: dict = {}
@@ -42,7 +43,7 @@ def find_root(path: str | None) -> str | None:
         if os.path.isdir(dot):
             return p
         if os.path.isfile(dot):
-            return _main_of_worktree(dot) or p
+            return patience.ask("worktree", dot, _main_of_worktree) or p
         p = os.path.dirname(p)
     return None
 
@@ -58,10 +59,13 @@ def _main_of_worktree(dotgit: str) -> str | None:
 
 
 def repo_info(path: str) -> dict | None:
-    now = time.time()
     hit = _cache.get(path)
-    if hit and now - hit[0] < TTL:
+    if hit and time.time() - hit[0] < TTL:
         return hit[1]
+    return patience.ask("repo", path, _repo_info)
+
+
+def _repo_info(path: str) -> dict | None:
     info = None
     if os.path.exists(os.path.join(path, ".git")):
         branch = (run_git(path, "symbolic-ref", "--short", "-q", "HEAD") or "").strip() or \
@@ -77,7 +81,7 @@ def repo_info(path: str) -> dict | None:
             except ValueError:
                 last = None
         info = {"path": path, "branch": branch, "dirty": dirty, "last_commit": last}
-    _cache[path] = (now, info)
+    _cache[path] = (time.time(), info)
     return info
 
 
@@ -86,24 +90,28 @@ def scan(project_dirs) -> list[dict]:
     repos = []
     seen = set()
     for base in project_dirs:
-        if not os.path.isdir(base):
-            continue
-        cands = [base] if os.path.exists(os.path.join(base, ".git")) else []
-        try:
-            for name in sorted(os.listdir(base)):
-                if name.startswith("."):
-                    continue
-                full = os.path.join(base, name)
-                if os.path.isdir(full) and os.path.exists(os.path.join(full, ".git")):
-                    cands.append(full)
-        except OSError:
-            continue
-        for c in cands:
+        for c, t in patience.ask("scan", base, _scan, ()):
             if c in seen:
                 continue
             seen.add(c)
-            repos.append({"path": c, "t": _touched(c)})
+            repos.append({"path": c, "t": t})
     return repos
+
+
+def _scan(base: str) -> list:
+    if not os.path.isdir(base):
+        return []
+    cands = [base] if os.path.exists(os.path.join(base, ".git")) else []
+    try:
+        for name in sorted(os.listdir(base)):
+            if name.startswith("."):
+                continue
+            full = os.path.join(base, name)
+            if os.path.isdir(full) and os.path.exists(os.path.join(full, ".git")):
+                cands.append(full)
+    except OSError:
+        return []
+    return [(c, _touched(c)) for c in cands]
 
 
 def _touched(path: str) -> float:

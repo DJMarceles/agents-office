@@ -24,18 +24,19 @@ from urllib.parse import parse_qs, urlparse
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 
-from office import __version__, external, i18n, opener  # noqa: E402
+from office import __version__, external, i18n, opener, patience  # noqa: E402
 from office.config import load_config  # noqa: E402
 from office.replay import list_sessions, load_parallel, load_replay, load_timeline  # noqa: E402
 from office.state import StateBuilder  # noqa: E402
 from office.widget import Widget  # noqa: E402
 
 WEB = os.path.join(ROOT, "web")
+OFFICE_ID = hashlib.sha256(os.path.realpath(ROOT).encode()).hexdigest()[:12]      # which copy is answering? The Mac app compares this with its own folder
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".json": "application/json; charset=utf-8", ".txt": "text/plain; charset=utf-8"}      # the only kinds of file in web/
 LOCALE = {"en": "en-GB", "nl": "nl-NL"}
 LOGO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml"}
-MAX_BODY = {"/api/hours": 20000, "/api/costs": 20000, "/api/prices": 200000}
+MAX_BODY = {"/api/hours": 20000, "/api/costs": 20000, "/api/prices": 200000, "/api/leave": 2000}
 
 
 def is_loopback(host: str | None) -> bool:
@@ -137,8 +138,8 @@ def make_handler(cfg, builder: StateBuilder):
             qs = parse_qs(url.query)
             try:
                 if path == "/api/health":
-                    return self._json({"ok": True, "version": __version__, "uptime": round(time.time() - started, 1),
-                                       "widget": builder.widget.status})
+                    return self._json({"ok": True, "version": __version__, "office": OFFICE_ID, "uptime": round(time.time() - started, 1),
+                                       "widget": builder.widget.status, "blocked": patience.waiting()})
                 if path == "/api/ui":
                     return self._json(ui_settings(cfg))
                 if path == "/api/icon":
@@ -181,7 +182,7 @@ def make_handler(cfg, builder: StateBuilder):
                     pass
 
         def do_POST(self):
-            """Only: name a project, put it in a category or a kind of space, choose an assumption, ask for hours, or bring a window to the front. Other websites in your browser may not do this."""
+            """Only: name a project, put it in a category or a kind of space, mark it as done, choose an assumption, ask for hours, or bring a window to the front. Other websites in your browser may not do this."""
             # One POST per connection. Otherwise a website could hide a second request in the part of the body that we do not read,
             # and write the Host and Origin of that one itself.
             self.close_connection = True
@@ -201,9 +202,18 @@ def make_handler(cfg, builder: StateBuilder):
                     return self._json({"ok": False, "text": i18n.t("Sample data: there is no real window behind this agent.")})
                 builder.get()
                 try:
+                    if "back" in body:
+                        return self._json({"ok": True, "text": builder.recall(body.get("back"), body.get("session"))})
                     return self._json({"ok": True, "text": opener.handle(builder.priv, body)})
                 except opener.OpenError as exc:
                     return self._json({"ok": False, "text": str(exc)})
+            if self.path == "/api/leave" and builder.leave and isinstance(body, dict):      # empty = the list; otherwise keep your choice first
+                ok = not body
+                if set(body) == {"done"} or set(body) == {"undo"}:
+                    ok = builder.leave.mark(body.get("done") or body.get("undo"), "done" in body)
+                elif set(body) == {"name", "url"}:
+                    ok = builder.leave.add(body["name"], body["url"])
+                return self._json({"ok": ok, **builder.leave.listing(builder.get(0 if body else 1.0))}, 200 if ok else 400)
             if self.path == "/api/connections":   # secret links per bot: only for the office itself, never in /api/state
                 return self._json({"bots": external.bot_links(cfg) if cfg.get("cloud") else []})
             if self.path == "/api/cloud-link" and builder.stats and isinstance(body, dict):

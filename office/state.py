@@ -8,7 +8,7 @@ import threading
 import time
 
 from . import bots as bots_mod
-from . import external, gitinfo, opener, procs, stats
+from . import external, gitinfo, opener, patience, procs, stats
 from .claude import is_subagent_path, parse_claude
 from .codex import parse_codex
 from .config import ignored
@@ -219,6 +219,10 @@ class StateBuilder:
         self.priv: dict = {}  # paths and processes behind the ids; never leaves the server
         self._ext = external.External(cfg)
         self.stats = stats.Stats(cfg, discover_files, project_key, project_name, project_id, folder_name, self.names) if cfg.get("stats") else None
+        self.leave = None
+        if self.stats:
+            from .leave import Leave      # only here: that file uses this one
+            self.leave = Leave(cfg, self.stats, stats.load_json, stats.save_json)
         _studio = self.studio
         if self.stats:
             self.stats.run()
@@ -232,9 +236,22 @@ class StateBuilder:
         if ok:
             if self.stats and self.stats.ready:
                 self.stats.summarize()
+            if self.leave:
+                self.leave.refresh()
             with self._lock:
                 self._cached = (0.0, None)
         return ok
+
+    def recall(self, pid, session=None) -> str:
+        """Call an agent back from leave. If its conversation is still open somewhere, that window comes to the front."""
+        t = self.leave.target(pid, session) if self.leave else None
+        a = (t or {}).get("agent")
+        live = {}
+        if a and a["kind"] == "claude":
+            running = procs.live_processes()
+            its = procs.session_pids(self.cfg.get("claude_projects_dir"), running).get(a["resume_id"])
+            live = next(({k: p.get(k) for k in ("pid", "tty", "host")} for p in running if p["pid"] == its), {})
+        return opener.recall(t, live)
 
     def get(self, max_age: float = 1.0) -> dict:
         with self._lock:
@@ -247,6 +264,13 @@ class StateBuilder:
             if self.stats:
                 self.stats.note_cloud([a for a in st["agents"] if a["place"] == "cloud"], st["now"])
                 st["stats"] = self.stats.result if self.stats.ready else {"loading": True}
+                try:
+                    self.leave.note_bots(st["bots"])
+                    st["leave"] = self.leave.counts(st, st["now"]) if self.stats.ready else None
+                except Exception as exc:  # noqa: BLE001 - this board must never stop the office
+                    st["leave"] = None
+                    print(f"Leave not updated: {type(exc).__name__}", flush=True)
+            st["blocked"] = patience.waiting()
             self._cached = (time.time(), st)
             return st
 
@@ -327,6 +351,8 @@ def build_state(cfg, now: float | None = None, keep: dict | None = None, ext: di
             proc = parent_proc.get(sess.get("parent_id"))
         if proc is None and f["source"] == "codex" and sess.get("turn_open"):
             proc = next((h for h in hosts if h.get("started", 0) <= (sess["last_t"] or 0) + 5), None)
+        if proc is None and (sess["last_t"] or f["mtime"]) < horizon:
+            continue  # an old conversation that you only opened for a moment is not work yet
         others = any(p["kind"] == f["source"] and p["pid"] not in used for p in live)
         status, activity = session_status(sess, now, bool(proc), active_s, others=others, long_s=long_s, waiting_s=waiting_s)
         reason = status_reason(sess, status, proc, others)

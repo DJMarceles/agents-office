@@ -51,6 +51,7 @@
       <div class="fb-floors" id="floorBtns"></div>
       <span class="fb-sep"></span>
       <button class="fb-btn roof" id="roofBtn">Roof on</button>
+      <button class="fb-btn" id="leaveBtn" title="Projects you have not touched for a day or longer">On leave <b></b></button>
       <button class="fb-btn" id="hoursBtn" title="Agent hours per project for a client, with PDF and CSV">Hours</button>
       <button class="fb-btn" id="scoreBtn" title="Company overview: 24 hours, week, month and per category">Scoreboard</button>
       <span class="fb-sep"></span>
@@ -77,6 +78,11 @@
     <div class="banner hidden" id="emptyBanner">
       <div class="banner-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" fill="currentColor"/></svg></div>
       <div><div class="banner-title">Nobody is working now, everyone is on a break</div><div class="banner-sub" id="emptySub"></div></div>
+    </div>
+
+    <div class="banner ask hidden" id="askBanner" role="status">
+      <div class="banner-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+      <div><div class="banner-title">macOS is waiting for your permission</div><div class="banner-sub" id="askSub"></div></div>
     </div>
 
     <div class="rec-badge hidden" id="recBadge"><span class="rec-dot"></span><span class="rec-lines"><span id="recText">RECORDING</span><span class="rec-sub hidden" id="recSub"></span></span></div>
@@ -121,6 +127,7 @@
   </aside>
 
   <div class="overview hidden" id="overview"></div>
+  <div class="overview hidden" id="leave"></div>
 
   <script type="module" src="app.js"></script>
 </body>

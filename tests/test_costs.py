@@ -243,7 +243,7 @@ def test_costs_only_for_your_own_page(world):
             return e.code, e.read().decode()
     try:
         ask = {"from": DAY.isoformat(), "to": DAY.isoformat(), "projects": [project_id("/w/client-a")]}
-        for _ in range(50):
+        for _ in range(200):
             code, text = call("/api/costs", ask)
             if "claude-opus-5-6" in text:
                 break

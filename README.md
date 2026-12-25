@@ -39,11 +39,13 @@ Would you rather have your AI agent do this? Give it the text in [docs/install-w
 | **Live overview** | Who is working, who is waiting for you and who is idle, per project. Click an agent for the evidence: log file, process, last steps. |
 | **A room for every project** | The building grows with your work: extra floors appear by themselves, up to 40 projects. Music and podcast projects sit in their own studio. |
 | **Your own names** | Give a project the name you use. It shows everywhere, and the hours stay with the folder. Names from the Codex app appear by themselves. |
+| **On leave** | Projects that have been quiet for a day or more, in one list. Pick up the conversation where it stopped, or tick a project off. |
 | **Hours per client** | Tick projects, pick a period, fill in a rate. Save as PDF or CSV. |
 | **Costs and profit** | Tokens per model, what they are worth at the official price of that day, and the lowest rate per agent hour that still leaves your margin. For your eyes only: amounts never end up in the client document. |
 | **Cloud hours** | With your own relay, work by Claude Code in the cloud gets a line of its own next to the measured hours. Never added up silently. |
 | **Diary** | Every day the office writes hours, models and tokens per project to a CSV file, so you can always look back. |
 | **Time savings** | How long the same work would take by hand, compared with the time you spent yourself. Measured and assumed numbers are kept apart. |
+| **Mac app** | The office in your Dock, in a window of its own. You build it on your own Mac with one command. |
 | **iPhone widget** | One glance on your home screen: do I have to act, or can it wait? Off by default. |
 | **Replay** | Play back recent sessions, one at a time or all at once. |
 | **Privacy mode** | Hides project names, files, branches and commands, for a video or a screen share. |
@@ -55,6 +57,39 @@ Would you rather have your AI agent do this? Give it the text in [docs/install-w
 ![Company overview with time savings](docs/images/scoreboard.jpg)
 
 The thinking behind it, with what every number does and does not prove, is in **[docs/method.md](docs/method.md)**. Read it before you show a number to a client.
+
+## On leave and on holiday
+
+![The departure board in the reception: 6 projects on leave, 3 on holiday](docs/images/departures.jpg)
+
+Work that goes quiet is easy to forget. A project you worked on today stays in the office. After a day of silence it goes on **leave**, after seven days on **holiday**. The departure board in the reception shows how many there are. Click it, or *On leave* in the menu on the left, for the list.
+
+- **Come back** reopens the last conversation: Claude Code in a new Terminal window, Codex in its own app, cloud work in your browser. If the conversation no longer exists, you get a new one in the same folder with a question ready to paste. Nothing is sent by itself. For Claude Code and Codex this only works on a Mac.
+- **Finished** takes a project off the list. If work comes in after that, it returns by itself. Nothing is deleted.
+- **Add your own** is for a conversation the office cannot see, such as a project in the Claude or ChatGPT app. Give it a name and paste the link. Links to claude.ai, chatgpt.com, grok.com and meta.ai are accepted.
+- The list also says how many files in a project have not been committed yet, or that this is unknown.
+
+![The list of projects on leave, with invented projects](docs/images/leave.jpg)
+
+## As a Mac app
+
+<img src="mac-app/icon-1024.png" width="96" alt="The icon of the Mac app">
+
+```bash
+xcode-select --install      # once, only if you do not have Apple's command line tools yet
+mac-app/install.sh
+```
+
+This builds **Agents Office** on your own Mac and puts it in Applications. You need macOS 14 or newer. There is no ready-made download: Apple asks for a paid developer account for that, and this way you can read what you install. To keep the app in your Dock, right-click its icon while it is open and choose *Options > Keep in Dock*.
+
+- The app starts the office from this folder by itself. You no longer need `start.command` or a Terminal window.
+- Close the window and the office keeps running, so measuring and the iPhone widget go on. With Cmd+Q the app first asks whether you want to stop the whole office.
+- After a `git pull` the app restarts the office with the new version within about a minute. You do not have to install the app again. Did you move this folder? Then you do.
+- Rates and costs that you filled in on the hours page in your browser are not in the app yet, because every browser keeps its own. Fill them in once more.
+
+**macOS will ask for permission.** If you have projects in Documents, Desktop, Downloads or iCloud Drive, macOS asks whether Agents Office may open that folder. Until you click *Allow*, the office shows everything else and tells you at the top which folder it is waiting for. The question can be behind another window. Is this folder itself in such a place? Then the office cannot open until you answer, and the app says so. You can change your answer in *System Settings > Privacy & Security > Files and Folders*.
+
+Remove it: quit the app and drag it from Applications to the bin. Your hours and settings are in this folder and stay there.
 
 ## On your iPhone
 
@@ -77,7 +112,7 @@ If nothing arrives, look at `widget` in http://127.0.0.1:8765/api/health. `ok` m
 
 ## What is proven and what is not
 
-This is version 0.13.1; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
+This is version 0.14.0; what changed is in [CHANGELOG.md](CHANGELOG.md). The automated tests and the sample data work on macOS and Linux. Live status, hours and tokens have also been tried with a month of real logs, on one Mac. That is one person's way of working, so these parts are still **experimental**:
 
 - live status (working, waiting, idle)
 - hours and time savings
@@ -85,9 +120,12 @@ This is version 0.13.1; what changed is in [CHANGELOG.md](CHANGELOG.md). The aut
 
 The iPhone widget was made in the author's own office first and used there on one iPhone. The version here, with new pictures and translations, has only been tried in a simulated widget screen.
 
+The leave list and the Mac app also come from the author's own office. The Mac app here was built and tried on one Mac, an Apple silicon model with macOS 26: opening, closing the window, quitting, restarting after an update, a server that keeps waiting, and a port that is taken. That was with test logs.
+
 These have not been tried with real work at all:
 
 - the buttons that open a window or session (macOS only)
+- the real permission windows of macOS with this app, and an Intel Mac or macOS 14 and 15
 - cloud agents, cloud hours and bots
 - a building with dozens of projects: it has been tested with sample projects, but not how smoothly it runs on an older computer
 

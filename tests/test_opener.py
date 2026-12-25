@@ -1,4 +1,7 @@
 """From figure to window: the right action, and never a path or command from the browser."""
+import os
+import shlex
+
 import pytest
 
 from office import external, opener
@@ -45,8 +48,10 @@ def test_right_action_per_agent(calls, tmp_path):
     opener.handle(priv, {"agent": "codex"})
     assert calls[-1] == ["open", "codex://threads/" + SID]
     opener.handle(priv, {"agent": "done"})
-    script = calls[-1][2]
-    assert f"claude --resume {SID}" in script and "'" in script and '\\"odd\\"' in script
+    assert calls[-1][:3] == ["open", "-a", "Terminal"] and os.stat(calls[-1][3]).st_mode & 0o777 == 0o700
+    with open(calls[-1][3], encoding="utf-8") as fh:
+        assert f"cd {shlex.quote(str(d))} && claude --resume {SID}\n" in fh.read()
+    os.remove(calls[-1][3])
     opener.handle(priv, {"project": "p-1", "action": "folder"})
     assert calls[-1] == ["open", "-R", str(d)]
     n = len(calls)

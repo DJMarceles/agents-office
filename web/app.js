@@ -2,11 +2,12 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
 import { C, damp, easeInOut, canvasTex, hash, sphereGeo } from "./js/kit.js";
-import { buildOffice, drawBoard, warScreenTex, drawWarScreen, floorName, W, D, FH, WALL_H, CORR_Z, LIFT } from "./js/building.js";
+import { buildOffice, drawBoard, warScreenTex, drawWarScreen, leaveBoardTex, drawLeaveBoard, floorName, W, D, FH, WALL_H, CORR_Z, LIFT } from "./js/building.js";
 import { GARDEN, BREAKS } from "./js/garden.js";
 import { STAIR, Travel, seatOf } from "./js/connect.js";
 import { createScoreboard } from "./js/scoreboard.js";
 import { LOCALE, TZ, UI, esc, t as tt, tn, translatePage } from "./js/i18n.js";
+import { createLeave } from "./js/leave.js";
 import { createOverview, nameField, spaceField, projectChange } from "./js/overview.js";
 import { mask, WORDS } from "./js/mask.js";
 import { listData, listHtml } from "./js/list.js";
@@ -113,13 +114,15 @@ controls.minDistance = 3; controls.maxDistance = 140;
 controls.rotateSpeed = 0.6; controls.panSpeed = 0.9;
 
 const sky = createSky({ scene, stage, renderer, hemi, sun, fill });
-const warTex = warScreenTex();
+const warTex = warScreenTex(), leaveTex = leaveBoardTex();
+drawLeaveBoard(leaveTex, null);
 const shown = (data) => app.masked ? mask(data) : data;
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null);
 const score = createScoreboard(scene);
 const overview = createOverview($("overview"), {
   save: (path, body) => app.masked ? Promise.resolve(null) : post(path, body).then((d) => d?.stats),
 });
+const leave = createLeave($("leave"), { call: post, shown, isMasked: () => app.masked });
 const labelsEl = $("labels"), leadersEl = $("leaders");
 
 const viewPad = () => document.body.classList.contains("board-open") && !document.body.classList.contains("walking") && $("board").offsetWidth ? $("board").offsetWidth + 18 : 0;
@@ -152,7 +155,7 @@ function renderLayout(rooms, bots, minDesks = 1, dimBots = false) {
     leadersEl.innerHTML = "";
   }
   app.agentsMode = app.mode;
-  const off = buildOffice({ rooms: offices, studios, bots, minDesks, dimBots, warTex });
+  const off = buildOffice({ rooms: offices, studios, bots, minDesks, dimBots, warTex, leaveTex });
   if (prev) {
     // keep the animation state so a rebuild does not "jump"
     // (a new floor comes floating down from above, a floor that is gone disappears)
@@ -658,7 +661,7 @@ function layoutLabels(snap = false) {
   const walk = app.view.cam === "walk";
   const placed = [], compact = app.view.floor === "all", board = score.cover(project), bx0 = Math.min(...board.map((q) => q.x - q.w / 2)), bx1 = Math.max(...board.map((q) => q.x + q.w / 2));
   if (labelsEl.classList.contains("compact") !== compact) { labelsEl.classList.toggle("compact", compact); for (const L of roomLabels) L.w = 0; }
-  const panels = [...document.querySelectorAll("#floorBar, #board:not(.hidden), #recBadge:not(.hidden), #emptyBanner:not(.hidden)")].map((el) => {
+  const panels = [...document.querySelectorAll("#floorBar, #board:not(.hidden), #recBadge:not(.hidden), #emptyBanner:not(.hidden), #askBanner:not(.hidden)")].map((el) => {
     const r = el.getBoundingClientRect(), sr = stage.getBoundingClientRect();
     return { x: r.left - sr.left + r.width / 2, y: r.top - sr.top + r.height / 2, w: r.width + 8, h: r.height + 8 };
   });
@@ -1075,11 +1078,13 @@ cv.addEventListener("pointerup", (e) => {
   const hit = pickAt(e.clientX, e.clientY);
   if (app.view.cam === "walk") {
     if (hit?.type === "agent") { openAgent(hit.id, false); return; }
+    if (hit?.type === "leave") { leave.show(true); return; }
     const p = floorPointAt(e.clientX, e.clientY);
     if (p) walk.goal = p;
     return;
   }
   if (hit?.type === "score") { overview.show(true); return; }
+  if (hit?.type === "leave") { leave.show(true); return; }
   if (!hit) { closeDrawer(); return; }
   if (hit.type === "agent") openAgent(hit.id, true);
   else if (hit.type === "room" && hit.id) openRoom(hit.id, true);
@@ -1092,7 +1097,7 @@ function hoverAt(x, y) {
   hoverT = now;
   if (app.tour) { cv.style.cursor = "default"; return; }
   const hit = pickAt(x, y);
-  const clickable = hit && (hit.type === "agent" || hit.type === "score" || (hit.type === "room" && hit.id));
+  const clickable = hit && (hit.type === "agent" || hit.type === "score" || hit.type === "leave" || (hit.type === "room" && hit.id));
   cv.style.cursor = clickable ? "pointer" : app.view.cam === "walk" ? (hit ? "crosshair" : "grab") : "grab";
   for (const ag of app.agents.values()) ag.pill?.classList.toggle("hover", hit?.type === "agent" && hit.id === ag.id);
 }
@@ -1265,14 +1270,19 @@ function applyLive(raw) {
   syncAgents(list);
   renderBoard(st);
   updateCounters(st);
+  drawLeaveBoard(leaveTex, st.leave);
+  $("leaveBtn").querySelector("b").textContent = st.leave ? st.leave.leave + st.leave.holiday || "" : "";
   overview.update(st);
   updateSources(st);
+  const asks = st.blocked || [];      // macOS asks you something; until you answer these folders stay closed to the office
+  $("askBanner").classList.toggle("hidden", !asks.length);
+  if (asks.length) $("askSub").textContent = tt("Look for the macOS window with the button Allow. It may be behind this one. Until then branches, changes and commits from {places} are missing; the rest of the office keeps running.", { places: asks.filter(Boolean).join(", ") || tt("a protected folder") });
   const quiet = st.counts.active + st.counts.waiting === 0;
   $("emptyBanner").classList.toggle("hidden", !quiet);
   if (quiet) {
     const last = st.agents.reduce((m, a) => (a.last_t || 0) > (m?.last_t || 0) ? a : m, null);
     const room = last && st.rooms.find((r) => r.id === last.project);
-    $("emptySub").textContent = last ? room ? tt("Last activity {time} in {room}", { time: ago(last.last_t), room: room.name }) : tt("Last activity {time}", { time: ago(last.last_t) }) : tt("No sessions found yet in the configured sources.");
+    $("emptySub").textContent = last ? room ? tt("Last activity {time} in {room}", { time: ago(last.last_t), room: room.name }) : tt("Last activity {time}", { time: ago(last.last_t) }) : (st.leave?.leave || 0) + (st.leave?.holiday || 0) ? tt("No work in the past day. Your quiet projects are under On leave.") : tt("No sessions found yet in the configured sources.");
   }
   if (app.selected || app.selectedRoom) refreshDrawer();
 }
@@ -1420,7 +1430,7 @@ async function enterReplay() {
   document.body.classList.add("replay");
   $("btnReplay").classList.add("active"); $("btnLive").classList.remove("active");
   $("btnReplay").setAttribute("aria-selected", "true"); $("btnLive").setAttribute("aria-selected", "false");
-  $("replayBar").classList.remove("hidden"); $("recBadge").classList.remove("hidden"); $("emptyBanner").classList.add("hidden");
+  $("replayBar").classList.remove("hidden"); $("recBadge").classList.remove("hidden"); $("emptyBanner").classList.add("hidden"); $("askBanner").classList.add("hidden");
   closeDrawer();
   const sel = $("sessionSelect");
   if (!app.replay.sessions.length) {
@@ -1795,6 +1805,7 @@ function setPills(on) { app.pills = on; labelsEl.classList.toggle("nopills", !on
 function setMask(on) {
   app.masked = on; $("maskBtn").setAttribute("aria-pressed", on); document.body.classList.toggle("masked", on); remember("office.mask", on);
   app.openMsg = null; app.replay.sessions = []; app.replay.data = null; $("sessionSelect").innerHTML = "";
+  leave.render();
   if (!app.raw) return;
   closeDrawer();
   if (app.mode === "replay") exitReplay(); else applyLive(app.raw);
@@ -1802,6 +1813,7 @@ function setMask(on) {
 $("pillBtn").addEventListener("click", () => setPills(!app.pills));
 $("maskBtn").addEventListener("click", () => setMask(!app.masked));
 $("scoreBtn").addEventListener("click", () => overview.show(true));
+$("leaveBtn").addEventListener("click", () => leave.show(true));
 $("hoursBtn").addEventListener("click", () => window.open("hours.html", "agents-office-hours"));
 $("camPresets").addEventListener("click", (e) => {
   const b = e.target.closest("[data-preset]"); if (!b || app.view.cam === "walk") return;
@@ -1814,7 +1826,7 @@ $("camMode").addEventListener("click", (e) => {
 const WALK_KEYS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"]);
 document.addEventListener("keydown", (e) => {
   const tag = e.target.tagName;
-  if (e.key === "Escape") { if (overview.isOpen()) { overview.show(false); return; } if (app.tour) { setTour(false); return; } if (app.view.cam === "walk") { exitWalk(); closeDrawer(); } else closeDrawer(); return; }
+  if (e.key === "Escape") { if (leave.isOpen()) { leave.show(false); return; } if (overview.isOpen()) { overview.show(false); return; } if (app.tour) { setTour(false); return; } if (app.view.cam === "walk") { exitWalk(); closeDrawer(); } else closeDrawer(); return; }
   if (tag === "SELECT" || tag === "INPUT") return;
   if (e.key === " " && app.mode === "replay") { e.preventDefault(); $("playBtn").click(); return; }
   const k = e.key.toLowerCase();

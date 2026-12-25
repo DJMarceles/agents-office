@@ -53,6 +53,18 @@ try {
     if (!(canvas.painted > 0.25 && canvas.colors >= 25)) fail("empty canvas", JSON.stringify(canvas));
     await shot(page, "office");
     if (want("scoreboard")) { await page.click("#scoreBtn"); await page.waitForTimeout(700); await shot(page, "scoreboard"); await page.keyboard.press("Escape"); }
+    if (want("leave")) { await page.click("#leaveBtn"); await page.waitForSelector(".lv-row"); await page.waitForTimeout(1200); await shot(page, "leave"); await page.keyboard.press("Escape"); }
+    if (want("departures")) {      // the board in the reception, seen from the front
+      await page.click('[data-floor="0"]'); await settle(page, 2500);
+      const css = await page.addStyleTag({ content: "#board, #floorBar, #legend, #camMode, #camPresets, header { visibility: hidden !important }" });
+      await page.evaluate(async () => {
+        const o = window.__office, { LEAVE_BOARD: B } = await import("/js/building.js"), y = o.office.floors[0].cur.y + 1.6, d = 5.2, a = B.ry - 0.25;
+        o.held = setInterval(() => { o.controls.minDistance = 0; o.controls.target.set(B.x, y, B.z); o.camera.position.set(B.x + Math.sin(a) * d, y + 1, B.z + Math.cos(a) * d); }, 30);
+      });
+      await settle(page, 2000); await shot(page, "departures");
+      await css.evaluate((e) => e.remove());
+      await page.evaluate(() => clearInterval(window.__office.held)); await page.click('[data-floor="all"]'); await page.click("[data-preset=reset]"); await settle(page, 2500);
+    }
     if (want("evidence")) {
       await page.evaluate(() => [...window.__office.agents.values()].find((a) => a.data.kind === "claude" && a.data.status === "active" && a.data.place === "local").pill.click());
       await settle(page); await shot(page, "evidence"); await page.keyboard.press("Escape");

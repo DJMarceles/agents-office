@@ -38,6 +38,16 @@ def test_a_new_project_name_never_shows():
     assert out["rooms"][0]["studio"] is True and out["rooms"][0]["name"] == out["stats"]["projects"][0]["name"] == "Project 1"
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_leave_list_gives_nothing_away():
+    out = mask({"present": 3, "rows": [{"id": "p-0a1b", "name": "secretproject", "status": "leave", "path": "~/secret", "link": "https://claude.ai/code/secret", "how": "cloud", "dirty": 2,
+                                        "sessions": [{"id": "claude-1", "kind": "claude", "how": "cloud", "link": "https://claude.ai/code/secret"}]}],
+                "links": [{"id": "l-1", "name": "secret chat", "link": "https://claude.ai/secret", "status": "own"}], "bots": [{"id": "bot-dots", "kind": "bot", "name": "Dots", "last": 5}],
+                "blocked": ["/Volumes/secret"]})
+    assert "secret" not in json.dumps(out)
+    assert (out["rows"][0]["status"], out["rows"][0]["dirty"], out["present"], out["bots"][0]["name"]) == ("leave", 2, 3, "Dots")
+
+
 def test_hours_page_reads_privacy_mode_the_way_the_office_writes_it():
     web = os.path.join(os.path.dirname(__file__), "..", "web")
     with open(os.path.join(web, "app.js"), encoding="utf-8") as a, open(os.path.join(web, "js", "hours.js"), encoding="utf-8") as h:
