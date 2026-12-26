@@ -4,7 +4,7 @@ import os
 
 from office import i18n
 from office.config import load_config
-from office.widget import Waiting, Widget, install, names_allowed, summary
+from office.widget import STUCK_S, Waiting, Widget, install, names_allowed, summary
 
 NOW = 1_800_000_000.0
 
@@ -86,12 +86,65 @@ def test_writes_only_when_something_changed(tmp_path):
     b = Builder(state(agent("a", "waiting", project="Bakery")))
     w = Widget({"iphone_widget": True, "widget_dir": str(tmp_path / "Agents Office")}, b)
     assert w.write() and not w.write()
-    assert json.loads((tmp_path / "Agents Office" / "status.json").read_text())["waiting_for"][0]["name"] == "Bakery"
+    assert json.loads((tmp_path / "Agents Office" / "status-1.json").read_text())["waiting_for"][0]["name"] == "Bakery"
     (tmp_path / "Agents Office" / "choice.json").write_text('{"names": false}')
-    assert w.write() and "Bakery" not in (tmp_path / "Agents Office" / "status.json").read_text()
+    assert w.write() and "Bakery" not in (tmp_path / "Agents Office" / "status-1.json").read_text()
     b.st = state(agent("a", "active"))
     assert w.write()
-    assert os.listdir(tmp_path / "Agents Office").count("status.json.tmp") == 0
+
+
+def test_updates_in_place_so_icloud_never_has_to_clean_up(tmp_path):
+    folder, b = tmp_path / "Agents Office", Builder(state(agent("a", "waiting")))
+    w = Widget({"iphone_widget": True, "widget_dir": str(folder)}, b)
+    assert w.write()
+    before = (folder / "status-1.json").stat().st_ino
+    b.st = state(agent("a", "active"))
+    assert w.write() and (folder / "status-1.json").stat().st_ino == before
+    assert json.loads((folder / "status-1.json").read_text())["working"] == 1
+    assert [n for n in os.listdir(folder) if n != "images"] == ["status-1.json"]
+
+
+def test_goes_on_under_another_name_when_icloud_is_stuck(tmp_path, monkeypatch):
+    now, sent = [1000.0], [False]
+    monkeypatch.setattr("office.widget.time.time", lambda: now[0])
+    folder, b = tmp_path / "Agents Office", Builder(state(agent("a", "waiting", project="Bakery")))
+    cfg = {"iphone_widget": True, "widget_dir": str(folder)}
+    w = Widget(cfg, b, sent=lambda path: sent[0])
+    w.check()
+    assert w.write() and w.status == "ok"
+
+    def tick(seconds):
+        now[0] += seconds
+        w.check()
+        w.alive = now[0]
+        return w.write()
+    tick(120)
+    assert w.slot == 1 and w.status == "ok"                   # not sent for a moment is normal
+    assert tick(STUCK_S + 1) and w.slot == 2 and w.status == "iCloud is stuck"
+    sent[0] = True
+    tick(120)
+    assert w.slot == 2 and w.status == "ok"
+    os.utime(folder / "status-1.json", (1, 1))
+    again = Widget(cfg, b, sent=lambda path: True)
+    assert again.write() and again.slot == 2                   # the same name after a restart
+    sent[0] = None
+    tick(9999)
+    assert w.slot == 2 and w.status == "ok"                   # cannot tell: leave it
+    now[0] += STUCK_S + 1
+    assert w.status == "standing still"                       # the office hangs: do not keep saying ok
+
+
+def test_names_off_also_empties_older_files(tmp_path):
+    folder, b = tmp_path / "Agents Office", Builder(state(agent("a", "waiting", project="Bakery")))
+    w = Widget({"iphone_widget": True, "widget_dir": str(folder)}, b)
+    assert w.write()
+    for name in ("status.json", "status-4.json"):
+        (folder / name).write_text('{"waiting_for": "Bakery"}')
+    w.last = None
+    assert w.write() and "Bakery" in (folder / "status-4.json").read_text()
+    (folder / "choice.json").write_text('{"names": false}')
+    assert w.write()
+    assert not any("Bakery" in p.read_text() for p in folder.glob("status*.json")) and w.slot == 1
 
 
 def test_without_scriptable_or_setting_nothing_happens(tmp_path):

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import threading
 import time
 
@@ -18,6 +19,8 @@ VERSION = 1
 SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "widget")
 SCRIPT = "Agents Office.js"
 KINDS = ("claude", "codex", "muse", "dots", "grok")
+SLOTS = 9                   # status-1.json to status-9.json; the iPhone takes the newest
+STUCK_S = 15 * 60           # not sent by iCloud for this long: go on under another file name
 KEEP_WAITING_S = 3 * 3600   # the office sends an agent on a break after 15 minutes; on your phone it keeps waiting until you respond
 
 
@@ -110,12 +113,75 @@ def install(folder: str) -> int:
     return done
 
 
+ASK_ICLOUD = """ObjC.import('Foundation');
+function run(a) {
+  const v = Ref();
+  $.NSURL.fileURLWithPath(a[0]).getResourceValueForKeyError(v, 'NSURLUbiquitousItemIsUploadedKey', Ref());
+  return String(ObjC.unwrap(v[0]));
+}"""
+
+
+def uploaded(path: str) -> bool | None:
+    """Did iCloud send the latest version of this file? None = cannot tell (not a Mac, or not an iCloud folder)."""
+    try:
+        out = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", ASK_ICLOUD, path], capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return {"1": True, "true": True, "0": False, "false": False}.get(out)
+
+
 class Widget:
-    def __init__(self, cfg: dict, builder, every: float = 120, at_least: float = 600):
+    def __init__(self, cfg: dict, builder, every: float = 120, at_least: float = 600, sent=uploaded):
         self.folder = (cfg.get("widget_dir") or "").rstrip("/") if cfg.get("iphone_widget") is True else ""
         self.accent, self.builder, self.every, self.at_least = cfg.get("accent") or "", builder, every, at_least
         self.waiting, self.last, self.wrote, self.placed = Waiting(), None, 0.0, False
-        self.status = "waiting for Scriptable" if self.folder else "off"
+        self.sent, self.slot, self.held, self.stuck, self.alive = sent, 0, None, False, time.time()
+        self._status = "waiting for Scriptable" if self.folder else "off"
+
+    @property
+    def status(self) -> str:
+        """An honest answer for /api/health: no 'ok' when nothing has happened for a while, or when iCloud sends nothing."""
+        if self.folder and self.wrote and time.time() - self.alive > STUCK_S:
+            return "standing still"
+        return "iCloud is stuck" if self._status == "ok" and self.stuck else self._status
+
+    @status.setter
+    def status(self, value: str):
+        self._status = value
+
+    def path(self) -> str:
+        return os.path.join(self.folder, f"status-{self.slot}.json")
+
+    def pick(self):
+        """After a restart, go on with the name that was used last."""
+        found = []
+        for i in range(1, SLOTS + 1):
+            try:
+                found.append((os.path.getmtime(os.path.join(self.folder, f"status-{i}.json")), i))
+            except OSError:
+                pass
+        self.slot = max(found)[1] if found else 1
+
+    def check(self):
+        """Does the status really leave this Mac? If iCloud hangs on a file, only another name helps."""
+        if not self.wrote:
+            return
+        now, sent = time.time(), self.sent(self.path())
+        if sent is not False:
+            self.held, self.stuck = None, False
+        elif self.held is None:
+            self.held = now
+        elif now - self.held > STUCK_S:
+            print(f"iPhone widget: iCloud does not send status-{self.slot}.json, going on under another name", flush=True)
+            self.slot, self.held, self.stuck, self.last = self.slot % SLOTS + 1, now, True, None
+
+    def forget_names(self):
+        """Names are off: also empty the files that we no longer use, because names may still be in there."""
+        for name in ["status.json"] + [f"status-{i}.json" for i in range(1, SLOTS + 1) if i != self.slot]:
+            path = os.path.join(self.folder, name)
+            if os.path.isfile(path) and os.path.getsize(path) > 2:
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write("{}")
 
     def write(self) -> bool:
         # we never make the Scriptable folder itself: without it the app is not on the phone, or iCloud does not sync
@@ -133,15 +199,20 @@ class Widget:
             return False
         alive = {i for i, p in self.builder.priv.get("agents", {}).items() if p.get("pid")}
         alive |= {a["id"] for a in st["agents"] + st["bots"] if a.get("place") == "cloud"}
-        out = summary(st, self.waiting.update(st, alive), names_allowed(self.folder), self.accent)
+        names = names_allowed(self.folder)
+        out = summary(st, self.waiting.update(st, alive), names, self.accent)
         body = {k: v for k, v in out.items() if k != "t"}
         if body == self.last and time.time() - self.wrote < self.at_least:
             return False
         os.makedirs(self.folder, exist_ok=True)
-        path = os.path.join(self.folder, "status.json")
-        with open(path + ".tmp", "w", encoding="utf-8") as fh:
-            json.dump(out, fh, ensure_ascii=False)
-        os.replace(path + ".tmp", path)
+        if not self.slot:
+            self.pick()
+        if not names:
+            self.forget_names()
+        # Update in place, never replace: to iCloud, replacing means 'old file gone, new file added', and if that clean-up hangs,
+        # nothing gets through under that name any more. The iPhone skips a file that is only half there.
+        with open(self.path(), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(out, ensure_ascii=False))
         self.last, self.wrote, self.status = body, time.time(), "ok"
         return True
 
@@ -149,11 +220,13 @@ class Widget:
         def loop():
             while True:
                 try:
+                    self.check()
                     self.write()
                 except Exception as exc:  # noqa: BLE001 - the widget must never stop the office
-                    if self.status != type(exc).__name__:
+                    if self._status != type(exc).__name__:
                         self.status = type(exc).__name__
-                        print(f"iPhone widget: writing does not work yet ({self.status})", flush=True)
+                        print(f"iPhone widget: writing does not work yet ({self._status})", flush=True)
+                self.alive = time.time()
                 time.sleep(self.every if self.wrote else 20)
         if self.folder:
             threading.Thread(target=loop, daemon=True).start()

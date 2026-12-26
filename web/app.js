@@ -1298,7 +1298,7 @@ function updateCounters(st) {
     (c.bots ? "" : "<!--") + chip(`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="8" width="14" height="11" rx="4"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg>`, c.bots, tn(c.bots, "bot", "bots")) + (c.bots ? "" : "-->");
   if (c.projects_without_room) $("counters").innerHTML += `<span class="chip warn" title="${esc(tt("The building shows at most {n} projects at once. These projects do work and count in all figures.", { n: st.rooms.length }))}"><b>${c.projects_without_room}</b>${esc(tn(c.projects_without_room, "project does not fit in view", "projects do not fit in view"))}</span>`;
   $("counters").dataset.sig = "";
-  $("subline").textContent = [UI.sample && !app.masked ? "" : app.masked ? tt("Privacy mode") : "Live", tt("updated {time}", { time: fmtTime(st.now) }), tn(c.processes, "{n} live process", "{n} live processes")].filter(Boolean).join(" · ");
+  $("subline").textContent = [UI.sample && !app.masked ? "" : app.masked ? tt("Privacy mode") : "Live", tt("updated {time}", { time: fmtTime(st.now) }), tn(c.processes, "{n} live process", "{n} live processes"), app.widgetQuiet ? tt("note: the iPhone widget gets no new status") : ""].filter(Boolean).join(" · ");
 }
 function updateSources(st) {
   const s = st.sources || {};
@@ -1402,6 +1402,12 @@ let stillT = 0;
 const wakeUi = () => { document.body.classList.remove("still"); clearTimeout(stillT); stillT = setTimeout(() => document.body.classList.toggle("still", !!app.tour), 2500); };
 document.addEventListener("pointermove", wakeUi);
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && app.tour) setTour(false); });
+
+// When the iPhone widget gets no fresh status any more, the header says so.
+async function checkWidget() {
+  try { app.widgetQuiet = !["ok", "off", "waiting for Scriptable"].includes((await (await fetch("/api/health")).json()).widget || "off"); } catch { /* server gone: the header says that itself */ }
+}
+checkWidget(); setInterval(checkWidget, 60000);
 
 let es = null, pollTimer = null;
 function connectLive() {

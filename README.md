@@ -108,7 +108,7 @@ Good to know:
 - An agent that is done keeps waiting on the widget until you respond, for at most three hours.
 - Stop using it: set `iphone_widget` to `false`, then delete the script and the folder *Agents Office* in Scriptable.
 
-If nothing arrives, look at `widget` in http://127.0.0.1:8765/api/health. `ok` means that the Mac writes the file; `waiting for Scriptable` means that its iCloud folder is not on your Mac yet; `PermissionError` means that macOS wants you to give Terminal access to your files.
+If nothing arrives, look at `widget` in http://127.0.0.1:8765/api/health. `ok` means that the Mac writes the file; `waiting for Scriptable` means that its iCloud folder is not on your Mac yet; `iCloud is stuck` means that iCloud does not send the file, and the office then goes on by itself under another file name; `PermissionError` means that macOS wants you to give Terminal access to your files.
 
 ## What is proven and what is not
 

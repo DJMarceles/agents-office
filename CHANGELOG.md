@@ -11,6 +11,7 @@
 - `cloud/install.sh` leaves a `~/.claude/settings.json` that it cannot read alone, instead of starting a new one.
 - `mac-app/install.sh` with a folder such as `Apps` puts the app there from where you are, not inside `mac-app/`.
 - In privacy mode, cloud projects on leave no longer say that they cannot come back.
+- The iPhone widget no longer stops for good when iCloud hangs on a file. The office now updates its status file in place, checks whether iCloud sends it, and goes on under another name after a quarter of an hour. While that does not work, the header of the office and `/api/health` say so.
 - The key of your own relay is only sent over https or to this computer itself, and never along to another address.
 
 **Update**: `git pull`, start the office again and reload the page. The Mac app does not need to be built again.

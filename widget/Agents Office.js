@@ -3,7 +3,7 @@
 // icon-color: teal; icon-glyph: robot;
 
 // Agents Office · iPhone widget for the Scriptable app. One question: do I have to act, or can it wait?
-// Reads only status.json, which the office on your Mac puts in this iCloud folder. Nothing goes to the internet.
+// Reads only the status files (status-1.json and so on) that the office on your Mac puts in this iCloud folder. Nothing goes to the internet.
 const FOLDER = "Agents Office", QUIET_MIN = 30;          // this long without news from the Mac: no verdict any more
 const WHITE = new Color("#F8FAFC"), SOFT = new Color("#B6C2D4"), GREEN = new Color("#2EE6A6"), AMBER = new Color("#FF9F2E"), BLUE = new Color("#7CC8FF"), GREY = new Color("#94A3B8");
 
@@ -28,10 +28,18 @@ const image = async (name) => { const p = await fetchFile("images/" + name); try
 // the status: straight from iCloud, and the newest of iCloud and our own copy counts. The copy is never removed first,
 // because the small and the large widget can run at the same time and share that file.
 function read(fm, path) { try { const x = JSON.parse(fm.readString(path)); return x && x.v === 1 ? x : null; } catch (e) { return null; } }
+// The office goes on under another name when iCloud hangs on a file: so look at all status files.
+function statusFiles() {
+  let l = [];
+  try { l = cloud.listContents(folder).map((n) => n.replace(/^\.(.+)\.icloud$/, "$1")).filter((n) => /^status(-\d)?\.json$/.test(n)); } catch (e) { /* the usual name, then */ }
+  return [...new Set(["status-1.json", ...l])];
+}
 async function fetchStatus() {
   const copy = local.joinPath(here, "status.json"), old = read(local, copy);
   let s = null;
-  if (cloud) try { const source = cloud.joinPath(folder, "status.json"); await download(source, 6000); s = read(cloud, source); } catch (e) { /* the copy, then */ }
+  if (cloud) await Promise.all(statusFiles().map(async (n) => {
+    try { const source = cloud.joinPath(folder, n); await download(source, 6000); const x = read(cloud, source); if (x && (!s || x.t > s.t)) s = x; } catch (e) { /* another one, or the copy */ }
+  }));
   if (!s || old && old.t > s.t) return old;
   try { local.writeString(copy, JSON.stringify(s)); } catch (e) { /* next time */ }
   return s;
