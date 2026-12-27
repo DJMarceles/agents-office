@@ -85,12 +85,14 @@ class NameBook:
                 except OSError:
                     pass
 
-    def _save(self):
+    def _save(self, names: dict, spaces: dict):
+        """First the file, then the memory: what could not be saved is not shown either."""
         if self.path:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             with open(self.path + ".tmp", "w", encoding="utf-8") as fh:
-                json.dump({"names": self.names, "spaces": self.spaces}, fh, ensure_ascii=False, indent=1)
+                json.dump({"names": names, "spaces": spaces}, fh, ensure_ascii=False, indent=1)
             os.replace(self.path + ".tmp", self.path)
+        self.names, self.spaces = names, spaces
 
     def _from_codex(self) -> dict:
         now = time.monotonic()
@@ -133,12 +135,12 @@ class NameBook:
                 self._load()
             if self._unread:
                 raise OSError("projects.json cannot be read right now")      # saving now would wipe the names that are in it
-            book = getattr(self, which)
+            books = {"names": dict(self.names), "spaces": dict(self.spaces)}
             if value:
-                book[pid] = value
+                books[which][pid] = value
             else:
-                book.pop(pid, None)
-            self._save()
+                books[which].pop(pid, None)
+            self._save(**books)
 
     def set_name(self, pid: str, name) -> bool:
         if not PID.fullmatch(pid or "") or not isinstance(name, str):

@@ -17,7 +17,8 @@ mkdir -p "$DEST"
 APP="$DEST/$NAME.app"
 if [ -e "$APP" ]; then
   [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist" 2>/dev/null)" = "$ID" ] || { echo "$APP is another app. Nothing was changed."; exit 1; }
-  if pgrep -f "$APP/Contents/MacOS/" >/dev/null; then echo "$NAME is open. Quit it first (Cmd+Q), then run this again."; exit 1; fi
+  LITERAL="$(printf %s "$APP" | sed 's/[][(){}.*+?^$|\]/\\&/g')"      # pgrep reads a pattern: brackets in a folder name are just brackets
+  if pgrep -f "$LITERAL/Contents/MacOS/" >/dev/null; then echo "$NAME is open. Quit it first (Cmd+Q), then run this again."; exit 1; fi
 fi
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -33,8 +34,7 @@ cp Info.plist "$NEW/Contents/"
 plutil -replace OfficeFolder -string "$OFFICE" "$NEW/Contents/Info.plist"      # the app opens the office from this folder
 echo "Building the app, this takes a minute…"
 xcrun swiftc -swift-version 5 -O -target "$(uname -m)-apple-macos14.0" main.swift -o "$NEW/Contents/MacOS/$NAME"
-codesign --force --sign - "$NEW" 2>/dev/null
-codesign --verify --strict "$NEW"
+SAID="$(codesign --force --sign - "$NEW" 2>&1 && codesign --verify --strict "$NEW" 2>&1)" || { echo "$SAID"; echo "macOS could not sign the new app. Nothing was changed."; exit 1; }
 # Swap: the app you have only goes away once the new one is in its place.
 STAGE="$DEST/.$NAME.new"; OLD="$DEST/.$NAME.old"
 trap 'rm -rf "$TMP" "$STAGE"' EXIT

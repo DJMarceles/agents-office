@@ -56,3 +56,21 @@ def test_a_failed_swap_leaves_the_app_you_had(tmp_path):
         done = subprocess.run(["bash", "-c", script, "x", str(dest)], capture_output=True)
         assert (done.returncode == 0) == (fails == "none")
         assert (dest / "A.app" / "x").read_text() == ("new" if fails == "none" else "old") and ".A.new" not in os.listdir(dest)
+
+
+def test_install_says_why_signing_failed(tmp_path):
+    line = "\n".join(ln for ln in read("mac-app", "install.sh").splitlines() if "codesign --" in ln)
+    fake = tmp_path / "codesign"
+    fake.write_text('#!/bin/sh\necho "no identity" >&2\nexit 1\n')
+    fake.chmod(0o755)
+    done = subprocess.run(["bash", "-c", "set -euo pipefail; NEW=x\n" + line], capture_output=True, text=True, env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+    assert done.returncode == 1 and "no identity" in done.stdout and "Nothing was changed" in done.stdout
+
+
+def test_an_open_app_is_recognised_in_any_folder():
+    script = read("mac-app", "install.sh")
+    line = next((ln.strip() for ln in script.splitlines() if ln.strip().startswith("LITERAL=")), 'LITERAL="$APP"')
+    assert 'pgrep -f "$LITERAL/' in script
+    for folder in ("/Applications", "/Users/me/Apps (test)", "/Users/me/a+b [1] {x} $5 ^.*?|c", "/Users/me/back\\slash"):
+        out = subprocess.run(["bash", "-c", f'set -euo pipefail; APP="$1"\n{line}\nprintf "%s\\n" "$APP/Contents/MacOS/x" | grep -cE "$LITERAL/Contents/MacOS/"', "x", folder], capture_output=True, text=True)
+        assert out.stdout.strip() == "1", folder

@@ -20,8 +20,12 @@ _known: dict = {}   # (question, folder) -> last answer
 
 
 class _Job:
-    def __init__(self, zone: str):
-        self.zone, self.since, self.done = zone, time.monotonic(), threading.Event()
+    def __init__(self, zone: str, slow: float = 0.0):
+        self.zone, self.slow, self.since, self.done = zone, slow, time.monotonic(), threading.Event()
+
+    def stuck(self, after: float) -> bool:
+        """Busy for longer than this? Work that may take a while, such as git in a large project, gets the time it needs."""
+        return time.monotonic() - self.since > max(after, self.slow)
 
 
 def zone(path: str) -> str:
@@ -37,16 +41,16 @@ def zone(path: str) -> str:
     return "/".join(parts[:3]) if path.startswith("/Volumes/") and len(parts) > 2 else ""
 
 
-def ask(question: str, path: str, look, default=None, wait: float = WAIT):
-    """look(path), but never longer than wait seconds. No answer in time: the previous answer, or default if there is none."""
+def ask(question: str, path: str, look, default=None, wait: float = WAIT, slow: float = 0.0):
+    """look(path), but never longer than wait seconds. No answer in time: the previous answer, or default if there is none.
+    slow: so many seconds are normal for this work, and do not mean that the place itself does not answer."""
     key, where = (question, path), zone(path)
     with _lock:
         job = _jobs.get(key)
         if job is None:
-            now = time.monotonic()
-            if where and any(j.zone == where and now - j.since > WAIT for j in _jobs.values()):
+            if where and any(j.zone == where and j.stuck(WAIT) for j in _jobs.values()):
                 return _known.get(key, default)        # one question about this place is enough
-            job = _jobs[key] = _Job(where)
+            job = _jobs[key] = _Job(where, max(slow, wait if wait > WAIT else 0))
             threading.Thread(target=_look, args=(key, job, look), daemon=True).start()
     left = wait - (time.monotonic() - job.since)
     if left > 0:
@@ -69,9 +73,8 @@ def _look(key, job: _Job, look):
 
 def waiting(longer_than: float = 6.0) -> list[str]:
     """The protected places that have kept us waiting for a while: most likely macOS is asking you something."""
-    now = time.monotonic()
     with _lock:
-        return sorted({j.zone for j in _jobs.values() if j.zone and now - j.since > longer_than})
+        return sorted({j.zone for j in _jobs.values() if j.zone and j.stuck(longer_than)})
 
 
 @contextmanager

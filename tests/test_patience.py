@@ -17,7 +17,7 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(patience.sys, "platform", "darwin")
     monkeypatch.setattr(patience, "WAIT", 0.2)
-    monkeypatch.setattr(patience.ask, "__defaults__", (None, 0.2))
+    monkeypatch.setattr(patience.ask, "__defaults__", (None, 0.2, 0.0))
     monkeypatch.setattr(patience, "_jobs", {}), monkeypatch.setattr(patience, "_known", {})
     monkeypatch.setattr(gitinfo, "_cache", {})
     state._scan_cache.clear()
@@ -73,7 +73,7 @@ def test_no_permission_keeps_what_we_knew(mac):
 def dead_disk(tmp_path, monkeypatch):
     """A network drive that is gone: every question about it hangs until it is back."""
     monkeypatch.setattr(patience, "WAIT", 0.2)
-    monkeypatch.setattr(patience.ask, "__defaults__", (None, 0.2))
+    monkeypatch.setattr(patience.ask, "__defaults__", (None, 0.2, 0.0))
     monkeypatch.setattr(patience, "_jobs", {}), monkeypatch.setattr(patience, "_known", {})
     monkeypatch.setattr(gitinfo, "_cache", {})
     monkeypatch.setattr(state.stats.Stats, "run", lambda self: None)
@@ -129,3 +129,32 @@ def test_an_archived_log_that_waits_does_not_stop_the_count(dead_disk, tmp_path)
     s = StateBuilder({**cfg, "codex_sessions_dir": str(tmp_path / "sessions")}).stats
     s.collect()
     assert s.ready and not s.files
+
+
+def test_slow_git_is_not_a_question_from_macos(mac, monkeypatch):
+    home, answered, _ = mac
+    answered.set()
+    (home / "Documents" / "shop" / "sub").mkdir(parents=True), (home / "Documents" / "shop" / ".git").mkdir()
+    done = threading.Event()
+    threading.Thread(target=patience.ask, args=("commits", str(home / "Documents" / "big"), lambda p: done.wait(5), (), 3), daemon=True).start()
+    time.sleep(0.5)                                                        # longer than WAIT here, shorter than this work may take
+    assert gitinfo.find_root(str(home / "Documents" / "shop" / "sub"), sure=True) == str(home / "Documents" / "shop")
+    assert patience.waiting(0.3) == []
+    monkeypatch.setattr(patience.time, "monotonic", lambda real=time.monotonic: real() + 3)
+    assert patience.waiting(0.3) == ["Documents"]                          # but this takes too long
+    done.set()
+
+
+def test_a_folder_that_cannot_be_read_keeps_its_projects(tmp_path, monkeypatch):
+    monkeypatch.setattr(patience, "_known", {})
+    (tmp_path / "shop" / ".git").mkdir(parents=True)
+    names, real = lambda: [os.path.basename(r["path"]) for r in gitinfo.scan([str(tmp_path)])], os.listdir
+    assert names() == ["shop"]
+
+    def refuse(path="."):
+        raise PermissionError
+    monkeypatch.setattr(gitinfo.os, "listdir", refuse)
+    assert names() == ["shop"]
+    monkeypatch.setattr(gitinfo.os, "listdir", real)
+    (tmp_path / "shop" / ".git").rmdir()
+    assert names() == [] and gitinfo.scan([str(tmp_path / "none")]) == []

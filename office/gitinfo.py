@@ -79,7 +79,7 @@ def repo_info(path: str) -> dict | None:
     hit = _cache.get(path)
     if hit and time.time() - hit[0] < TTL:
         return hit[1]
-    return patience.ask("repo", path, _repo_info)
+    return patience.ask("repo", path, _repo_info, slow=20)      # up to six git commands of at most 3 seconds
 
 
 def _repo_info(path: str) -> dict | None:
@@ -116,18 +116,15 @@ def scan(project_dirs) -> list[dict]:
 
 
 def _scan(base: str) -> list:
-    if not os.path.isdir(base):
-        return []
-    cands = [base] if os.path.exists(os.path.join(base, ".git")) else []
     try:
-        for name in sorted(os.listdir(base)):
-            if name.startswith("."):
-                continue
-            full = os.path.join(base, name)
-            if os.path.isdir(full) and os.path.exists(os.path.join(full, ".git")):
-                cands.append(full)
-    except OSError:
-        return []
+        names = sorted(os.listdir(base))
+    except (FileNotFoundError, NotADirectoryError):
+        return []            # any other error, such as no permission, goes to patience: that keeps what we knew
+    cands = [base] if os.path.exists(os.path.join(base, ".git")) else []
+    for name in names:
+        full = os.path.join(base, name)
+        if not name.startswith(".") and os.path.isdir(full) and os.path.exists(os.path.join(full, ".git")):
+            cands.append(full)
     return [(c, _touched(c)) for c in cands]
 
 

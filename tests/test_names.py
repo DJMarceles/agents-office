@@ -168,3 +168,18 @@ def test_a_names_file_that_cannot_be_read_is_left_alone(tmp_path, monkeypatch):
     book._again = 0
     assert book.name("/w/x") == "Bakery"                                   # back by itself, without a restart
     assert book.set_name("p-aaaaaaaaaa", "New") and json.loads(file.read_text())["names"] == {pid: "Bakery", "p-aaaaaaaaaa": "New"}
+
+
+def test_a_name_that_is_not_saved_is_not_shown(tmp_path, monkeypatch):
+    pid = "p-0123456789"
+    book = NameBook({"hours_dir": str(tmp_path)}, lambda key: pid)
+    assert book.set_name(pid, "Bakery") and book.set_space(pid, "studio")
+
+    def full(*_a):
+        raise OSError("disk full")
+    with monkeypatch.context() as m:
+        m.setattr("office.names.os.replace", full)
+        for change in (lambda: book.set_name(pid, "Other"), lambda: book.set_name(pid, ""), lambda: book.set_space(pid, "office")):
+            with pytest.raises(OSError):
+                change()
+    assert (book.name("/w/x"), book.space("/w/x")) == ("Bakery", "studio")
