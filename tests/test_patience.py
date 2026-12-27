@@ -1,4 +1,6 @@
 """A folder that does not answer (macOS is asking for permission) may never stop the office."""
+import datetime as dt
+import json
 import os
 import threading
 import time
@@ -6,7 +8,7 @@ import time
 import pytest
 
 from office import gitinfo, patience, state
-from office.state import build_state
+from office.state import StateBuilder, build_state
 
 
 @pytest.fixture
@@ -65,3 +67,65 @@ def test_no_permission_keeps_what_we_knew(mac):
         assert patience.waiting(0) == ["Desktop"]
         refuse("")
     assert patience.waiting(0) == []
+
+
+@pytest.fixture
+def dead_disk(tmp_path, monkeypatch):
+    """A network drive that is gone: every question about it hangs until it is back."""
+    monkeypatch.setattr(patience, "WAIT", 0.2)
+    monkeypatch.setattr(patience.ask, "__defaults__", (None, 0.2))
+    monkeypatch.setattr(patience, "_jobs", {}), monkeypatch.setattr(patience, "_known", {})
+    monkeypatch.setattr(gitinfo, "_cache", {})
+    monkeypatch.setattr(state.stats.Stats, "run", lambda self: None)
+    state._scan_cache.clear()
+    disk, back, real = tmp_path / "gone", threading.Event(), {n: getattr(os.path, n) for n in ("isdir", "isfile", "exists")}
+    main, tree = disk / "shop", disk / "trees" / "fix"
+    (main / ".git" / "worktrees" / "fix").mkdir(parents=True), tree.mkdir(parents=True)
+    (tree / ".git").write_text(f"gitdir: {main}/.git/worktrees/fix\n")
+    log = tmp_path / "logs" / "p" / "a.jsonl"
+    log.parent.mkdir(parents=True)
+    now = time.time()
+    log.write_text("".join(json.dumps({"type": "user", "timestamp": dt.datetime.fromtimestamp(now - 300 + i * 60, dt.timezone.utc).isoformat(), "cwd": str(tree),
+                                       "sessionId": "a", "message": {"role": "user", "content": "x"}}) + "\n" for i in range(5)))
+    for name, look in real.items():
+        def slow(path, look=look):
+            if str(path).startswith(str(disk)):
+                back.wait(20)
+            return look(path)
+        monkeypatch.setattr(os.path, name, slow)
+    cfg = {"claude_projects_dir": str(tmp_path / "logs"), "codex_sessions_dir": "", "project_dirs": [], "bots_dirs": [], "stats": True,
+           "stats_file": str(tmp_path / "s.json"), "categories_file": "", "hours_dir": str(tmp_path / "hours")}
+    yield cfg, back, str(main), str(tree)
+    back.set()
+
+
+def test_a_dead_disk_does_not_stop_the_office(dead_disk):
+    cfg, back, main, _ = dead_disk
+    b, start = StateBuilder(cfg), time.monotonic()
+    assert len(b.get(0)["agents"]) == 1 and b.leave.listing(b.get(0)) and time.monotonic() - start < 5
+    back.set()
+    until = time.monotonic() + 5
+    while b.get(0)["rooms"][0]["name"] != "shop" and time.monotonic() < until:
+        time.sleep(0.05)
+    assert [r["name"] for r in b.get(0)["rooms"]] == ["shop"]
+
+
+def test_hours_are_never_booked_under_a_guess(dead_disk):
+    cfg, back, main, tree = dead_disk
+    s = StateBuilder(cfg).stats
+    s.collect()
+    assert s.ready and not s.files and not s.book.logs and not s.book.meta       # no answer yet: nothing written down
+    back.set()
+    time.sleep(0.3)
+    s.collect()                                                                   # the log itself did not change
+    assert [r["key"] for r in s.files.values()] == [main] and [e["k"] for e in s.book.logs.values()] == [main] and s.book.meta
+
+
+def test_an_archived_log_that_waits_does_not_stop_the_count(dead_disk, tmp_path):
+    cfg, back, main, _ = dead_disk
+    old = tmp_path / "archived_sessions" / "rollout-1.jsonl"
+    old.parent.mkdir()
+    (tmp_path / "logs" / "p" / "a.jsonl").rename(old)
+    s = StateBuilder({**cfg, "codex_sessions_dir": str(tmp_path / "sessions")}).stats
+    s.collect()
+    assert s.ready and not s.files

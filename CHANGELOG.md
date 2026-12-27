@@ -12,6 +12,10 @@
 - `mac-app/install.sh` with a folder such as `Apps` puts the app there from where you are, not inside `mac-app/`.
 - In privacy mode, cloud projects on leave no longer say that they cannot come back.
 - The iPhone widget no longer stops for good when iCloud hangs on a file. The office now updates its status file in place, checks whether iCloud sends it, and goes on under another name after a quarter of an hour. While that does not work, the header of the office and `/api/health` say so.
+- While macOS waits for your permission, or a network drive does not answer, hours are no longer booked under a temporary copy (a git worktree) of the project. The office waits for the answer. After this update it reads the logs that are still there once more, which corrects hours that were booked that way.
+- A network drive that is gone no longer stops the office.
+- Your own project names stay when their file cannot be read for a moment.
+- `mac-app/install.sh` only removes the app you have once the new one is in its place.
 - The key of your own relay is only sent over https or to this computer itself, and never along to another address.
 
 **Update**: `git pull`, start the office again and reload the page. The Mac app does not need to be built again.

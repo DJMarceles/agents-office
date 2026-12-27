@@ -47,7 +47,7 @@ _CWD = re.compile(rb'"cwd"\s*:\s*("(?:[^"\\]|\\.)*")')
 _OPEN = re.compile(rb'"type"\s*:\s*"(?:tool_use|function_call|custom_tool_call|local_shell_call)"')
 _ANSWER = re.compile(rb'"type"\s*:\s*"(?:assistant|agent_message|task_complete)"|"role"\s*:\s*"assistant"')
 _CHUNK = 4 << 20
-VERSION = 4                                            # raise when counting changes; old counts are then read again
+VERSION = 5                                            # raise when counting changes; old counts are then read again
 _SDK = re.compile(rb'"entrypoint"\s*:\s*"sdk')
 
 
@@ -268,14 +268,15 @@ class Stats:
         files = self.discover(self.cfg)
         known = {log_id(f["path"]) for f in files}
         files += [f for f in self.archived() if log_id(f["path"]) not in known]
+        held = False
         for f in files:
             rec = self.files.get(f["path"])
             if rec is None and f.get("archived"):
                 # the log moved to the archive: the count moves along, otherwise it counts twice
                 was = next((p for p in self.files if os.path.basename(p) == os.path.basename(f["path"])), None)
-                with self.lock:
-                    rec = self.files[f["path"]] = self.files.pop(was) if was else {}
-                rec = rec or None
+                if was:
+                    with self.lock:
+                        rec = self.files[f["path"]] = self.files.pop(was)
             if rec and rec.get("v") != VERSION:
                 rec = None  # count by an older version: read again
             if rec and rec["off"] == f["size"]:
@@ -286,6 +287,9 @@ class Stats:
             try:
                 new = scan_log(f["path"], rec or {})
                 new["key"] = self.project_key(new["cwd"])
+            except gitinfo.NotYet:      # never book under a guess: look at this log again next round
+                self.usage.missed = held = True
+                continue
             except OSError:
                 self.usage.missed = True
                 continue
@@ -299,7 +303,8 @@ class Stats:
                 self.files[f["path"]] = new
             self.count_usage(f, new)
         self._try(self.usage.done, now)
-        self.book.first_run_done(now)
+        if not held:
+            self.book.first_run_done(now)
         self._try(self.clouds.fetch)
         self.book.refill = False
         self.book.save()
@@ -319,7 +324,7 @@ class Stats:
                     del self.cloud[k]
             repos = {r["path"] for r in found} | {r["key"] for r in self.files.values() if r.get("key")}
         for repo in sorted(repos):
-            if not ignored(self.cfg, repo) and os.path.exists(os.path.join(repo, ".git")):
+            if not ignored(self.cfg, repo) and gitinfo.is_repo(repo):
                 new = {**{h: t for h, t in self.commits.get(repo, {}).items() if t >= oldest}, **dict(patience.ask("commits", repo, commits, (), wait=40))}
                 with self.lock:                                       # the page may be adding up right now
                     self.commits[repo] = new

@@ -16,7 +16,7 @@ import threading
 import time
 from urllib.parse import urlparse
 
-from . import gitinfo
+from . import gitinfo, patience
 from .config import ignored
 from .hours import log_id
 from .i18n import t as t_
@@ -46,6 +46,11 @@ def good_link(url) -> bool:
         return u.scheme == "https" and u.netloc.lower().removeprefix("www.") in HOSTS
     except ValueError:
         return False
+
+
+def _there(folder: str | None) -> bool:
+    """Does this folder still exist? As long as it does not answer we do not say that it is gone."""
+    return bool(folder) and patience.ask("is_dir", folder, os.path.isdir, True)
 
 
 class Leave:
@@ -184,12 +189,12 @@ class Leave:
         """What Come back does for this conversation."""
         if s.get("cloud"):
             return "cloud"
-        if not os.path.exists(s["path"]) or s["kind"] == "claude" and not os.path.isdir(s["cwd"] or ""):
+        if not os.path.exists(s["path"]) or s["kind"] == "claude" and not _there(s["cwd"]):
             return "new"
         return "codex" if s["kind"] == "codex" else "resume"
 
     def _row(self, p: dict, status: str) -> dict:
-        cloud, here = p["key"].startswith("cloud:"), os.path.isdir(p["key"])
+        cloud, here = p["key"].startswith("cloud:"), _there(p["key"])
         sessions = []
         for s in p["sessions"][:SHOWN]:
             how = self._how(s)
@@ -210,7 +215,7 @@ class Leave:
             bots = [{"id": k, "kind": "bot", "name": v["name"], "last": v["t"]} for k, v in self.bots.items() if k not in {b["id"] for b in st.get("bots") or ()}]
         out = [self._row(p, s) for p, s in rows if s != "office"]
         keys = {p["id"]: p["key"] for p, _ in rows}
-        info = gitinfo.repo_infos([keys[r["id"]] for r in out if r["status"] in ("leave", "holiday") and os.path.exists(os.path.join(keys[r["id"]], ".git"))])
+        info = gitinfo.repo_infos([keys[r["id"]] for r in out if r["status"] in ("leave", "holiday") and not keys[r["id"]].startswith("cloud:")])
         for r in out:
             r["dirty"] = (info.get(keys[r["id"]]) or {}).get("dirty")      # None = unknown, which is not the same as nothing
         out.sort(key=lambda r: (not (r["stopped"] or r["dirty"]), -r["last"]))

@@ -100,13 +100,13 @@ def parse_file(f, max_bytes):
 _HASHED = re.compile(r"(.+?)(?:/(?:projects|workspaces))?/[0-9a-f]{32,}(?:/|$)")
 
 
-def project_key(cwd: str | None) -> str | None:
+def project_key(cwd: str | None, sure: bool = False) -> str | None:
     if not cwd:
         return None
     m = _HASHED.match(cwd)
     if m:
         return m.group(1)
-    return gitinfo.find_root(cwd) or cwd.rstrip("/") or "/"
+    return gitinfo.find_root(cwd, sure) or cwd.rstrip("/") or "/"
 
 
 _names: NameBook | None = None      # your own names; set by StateBuilder
@@ -218,7 +218,7 @@ class StateBuilder:
         self._keep: dict = {}
         self.priv: dict = {}  # paths and processes behind the ids; never leaves the server
         self._ext = external.External(cfg)
-        self.stats = stats.Stats(cfg, discover_files, project_key, project_name, project_id, folder_name, self.names) if cfg.get("stats") else None
+        self.stats = stats.Stats(cfg, discover_files, lambda cwd: project_key(cwd, sure=True), project_name, project_id, folder_name, self.names) if cfg.get("stats") else None
         self.leave = None
         if self.stats:
             from .leave import Leave      # only here: that file uses this one
@@ -450,7 +450,7 @@ def build_state(cfg, now: float | None = None, keep: dict | None = None, ext: di
         rooms += [p for p in ranked if p["studio"] == kind and p not in needed][:max(0, min(least - have, limit - len(rooms)))]
     room_ids = {p["id"] for p in rooms}
     keep[ROOMS] = room_ids
-    infos = gitinfo.repo_infos(p["_path"] for p in rooms if os.path.exists(os.path.join(p["_path"], ".git")))
+    infos = gitinfo.repo_infos(p["_path"] for p in rooms if not p["_path"].startswith("cloud:"))
     for p in rooms:
         r = infos.get(p["_path"])
         if r:

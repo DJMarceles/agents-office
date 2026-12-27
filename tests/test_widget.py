@@ -177,3 +177,15 @@ def test_places_script_and_pictures_once_and_keeps_your_icon(tmp_path):
     assert install(folder) == 0 and "blue" in script.read_text()
     script.write_text(script.read_text() + "old")
     assert install(folder) == 1 and not script.read_text().endswith("old")
+
+
+def test_no_ok_when_the_scriptable_folder_is_gone(tmp_path):
+    top, b = tmp_path / "Documents", Builder(state(agent("a", "waiting")))
+    top.mkdir()
+    w = Widget({"iphone_widget": True, "widget_dir": str(top / "Agents Office")}, b, sent=lambda path: None)
+    assert w.write() and w.status == "ok"
+    top.rename(tmp_path / "away")
+    w.check()
+    assert not w.write() and w.status == "waiting for Scriptable"
+    top.mkdir()
+    assert w.write() and w.status == "ok" and (top / "Agents Office" / "images").is_dir()      # all of it back at once

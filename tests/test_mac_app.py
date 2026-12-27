@@ -42,3 +42,17 @@ def test_every_text_in_the_app_is_translated():
 def test_install_script_is_valid_and_only_for_macos():
     assert subprocess.run(["bash", "-n", os.path.join(APP, "install.sh")]).returncode == 0
     assert os.access(os.path.join(APP, "install.sh"), os.X_OK)
+
+
+def test_a_failed_swap_leaves_the_app_you_had(tmp_path):
+    swap = re.search(r"^# Swap:.*?^# Swapped\.$", read("mac-app", "install.sh"), re.M | re.S).group(0)
+    for fails in ("none", "1", "2", "3"):
+        dest = tmp_path / fails
+        for where, text in ((dest / "A.app", "old"), (dest / "tmp" / "A.app", "new")):
+            where.mkdir(parents=True)
+            (where / "x").write_text(text)
+        script = f'set -euo pipefail; n=0; mv() {{ n=$((n+1)); [ "$n" != "{fails}" ] || return 1; command mv "$@"; }}\n' \
+                 f'DEST="$1"; NAME=A; TMP="$DEST/tmp"; NEW="$TMP/A.app"; APP="$DEST/A.app"\n{swap}'
+        done = subprocess.run(["bash", "-c", script, "x", str(dest)], capture_output=True)
+        assert (done.returncode == 0) == (fails == "none")
+        assert (dest / "A.app" / "x").read_text() == ("new" if fails == "none" else "old") and ".A.new" not in os.listdir(dest)

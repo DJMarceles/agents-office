@@ -185,7 +185,10 @@ class Widget:
 
     def write(self) -> bool:
         # we never make the Scriptable folder itself: without it the app is not on the phone, or iCloud does not sync
-        if not self.folder or not os.path.isdir(os.path.dirname(self.folder)):
+        if not self.folder:
+            return False
+        if not os.path.isdir(os.path.dirname(self.folder)):
+            self.status, self.last, self.placed = "waiting for Scriptable", None, False
             return False
         st = self.builder.get()
         with patience.watched("widget", self.folder):     # macOS may first ask you about iCloud Drive

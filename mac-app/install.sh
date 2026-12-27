@@ -35,8 +35,15 @@ echo "Building the app, this takes a minute…"
 xcrun swiftc -swift-version 5 -O -target "$(uname -m)-apple-macos14.0" main.swift -o "$NEW/Contents/MacOS/$NAME"
 codesign --force --sign - "$NEW" 2>/dev/null
 codesign --verify --strict "$NEW"
-rm -rf "$APP"
-mv "$NEW" "$APP"
+# Swap: the app you have only goes away once the new one is in its place.
+STAGE="$DEST/.$NAME.new"; OLD="$DEST/.$NAME.old"
+trap 'rm -rf "$TMP" "$STAGE"' EXIT
+rm -rf "$STAGE"
+mv "$NEW" "$STAGE"
+if [ -e "$APP" ]; then rm -rf "$OLD"; mv "$APP" "$OLD"; fi
+mv "$STAGE" "$APP" || { [ ! -e "$OLD" ] || mv "$OLD" "$APP"; echo "The new app could not be put in place. The one you had is still there."; exit 1; }
+rm -rf "$OLD"
+# Swapped.
 echo "Ready: $APP"
 echo "It opens the office in: $OFFICE"
 case "$OFFICE/" in "$HOME/Documents/"*|"$HOME/Desktop/"*|"$HOME/Downloads/"*|"$HOME/Library/Mobile Documents/"*)

@@ -63,9 +63,11 @@ class NameBook:
         self.spaces: dict = {}
         self._codex: dict = {}
         self._stamp, self._looked = None, 0.0
+        self._unread, self._again = False, 0.0      # the file is there but could not be read
         self._load()
 
     def _load(self):
+        self._unread = False
         try:
             with open(self.path, encoding="utf-8") as fh:
                 d = json.load(fh)
@@ -74,7 +76,9 @@ class NameBook:
             self.spaces = {k: v for k, v in spaces.items() if PID.fullmatch(k) and v in SPACES}
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except OSError:              # no permission, for example: that says nothing about what is in it, so leave it alone
+            self._unread, self._again = True, time.monotonic() + 5
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             if self.path and os.path.exists(self.path):
                 try:
                     os.replace(self.path, f"{self.path}.broken-{int(time.time())}")   # keep it, do not overwrite
@@ -111,6 +115,8 @@ class NameBook:
     def name(self, key: str) -> str:
         """The name you gave, here or in Codex; empty if there is none."""
         with self.lock:
+            if self._unread and time.monotonic() >= self._again:
+                self._load()
             return self.own(key) or ("" if key.startswith("cloud:") else self._from_codex().get(key, ""))
 
     def space(self, key: str) -> str:
@@ -121,8 +127,13 @@ class NameBook:
         space = self.space(key)
         return space == "studio" if space else any(word_in(w, text) for w in self.words for text in texts)
 
-    def _set(self, book: dict, pid: str, value: str):
+    def _set(self, which: str, pid: str, value: str):
         with self.lock:
+            if self._unread:
+                self._load()
+            if self._unread:
+                raise OSError("projects.json cannot be read right now")      # saving now would wipe the names that are in it
+            book = getattr(self, which)
             if value:
                 book[pid] = value
             else:
@@ -132,11 +143,11 @@ class NameBook:
     def set_name(self, pid: str, name) -> bool:
         if not PID.fullmatch(pid or "") or not isinstance(name, str):
             return False
-        self._set(self.names, pid, clean(name))
+        self._set("names", pid, clean(name))
         return True
 
     def set_space(self, pid: str, space) -> bool:
         if not PID.fullmatch(pid or "") or space not in ("", *SPACES):
             return False
-        self._set(self.spaces, pid, space)
+        self._set("spaces", pid, space)
         return True

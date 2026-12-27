@@ -148,3 +148,23 @@ def test_changing_a_name_through_the_server(world):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_names_file_that_cannot_be_read_is_left_alone(tmp_path, monkeypatch):
+    file, pid, refuse = tmp_path / "projects.json", "p-0123456789", [True]
+    file.write_text(json.dumps({"names": {pid: "Bakery"}, "spaces": {}}))
+    real = open
+
+    def no_permission(path, *a, **kw):
+        if refuse[0] and str(path) == str(file):
+            raise PermissionError
+        return real(path, *a, **kw)
+    monkeypatch.setattr("builtins.open", no_permission)
+    book = NameBook({"hours_dir": str(tmp_path)}, lambda key: pid)
+    assert book.name("/w/x") == "" and os.listdir(tmp_path) == ["projects.json"]
+    with pytest.raises(OSError):
+        book.set_name("p-aaaaaaaaaa", "New")                               # saving now would wipe the other names
+    refuse[0] = False
+    book._again = 0
+    assert book.name("/w/x") == "Bakery"                                   # back by itself, without a restart
+    assert book.set_name("p-aaaaaaaaaa", "New") and json.loads(file.read_text())["names"] == {pid: "Bakery", "p-aaaaaaaaaa": "New"}

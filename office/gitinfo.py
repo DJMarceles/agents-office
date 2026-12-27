@@ -11,6 +11,11 @@ from .redact import short
 
 _cache: dict = {}
 TTL = 10.0
+PENDING = object()          # the folder has not answered yet; something else than "no project folder"
+
+
+class NotYet(Exception):
+    """The folder does not answer yet, so it is not known which project it belongs to."""
 
 
 # A project folder that someone sent you can bring its own .git/config, and git runs programs named in there.
@@ -35,15 +40,27 @@ def _own_filters(path) -> bool:
     return out is None or any(ln.split("\t")[0] not in ("system", "global") for ln in out.splitlines() if ln.strip())
 
 
-def find_root(path: str | None) -> str | None:
-    """Project folder of a path. A git worktree counts towards the main folder of the same project."""
+def find_root(path: str | None, sure: bool = False) -> str | None:
+    """Project folder of a path. A git worktree counts towards the main folder of the same project.
+    sure: raise NotYet if the folder does not answer, for whoever writes the answer down for good."""
+    root = patience.ask("root", path, _find_root, PENDING) if path else None
+    if root is PENDING and sure:
+        raise NotYet
+    return None if root is PENDING else root
+
+
+def is_repo(path: str) -> bool:
+    return patience.ask("is_repo", path, lambda p: os.path.exists(os.path.join(p, ".git")), False)
+
+
+def _find_root(path: str) -> str | None:
     p, home = path, os.path.expanduser("~")
     while p and p != "/" and p != home:  # a .git in the home folder must not merge all projects into one
         dot = os.path.join(p, ".git")
         if os.path.isdir(dot):
             return p
         if os.path.isfile(dot):
-            return patience.ask("worktree", dot, _main_of_worktree) or p
+            return _main_of_worktree(dot) or p
         p = os.path.dirname(p)
     return None
 
