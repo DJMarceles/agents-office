@@ -76,4 +76,12 @@ footer { border-top: 1px solid var(--line); padding: 32px 0 48px; font-size: .92
   .install, .honest { padding: 64px 0; }
 }
 @media (max-width: 480px) { .btn { flex: 1 1 100%; } .start { flex: none; } .bar { padding-inline: 16px; } .bar .pill { padding: 8px 14px; } }
+@media (max-width: 390px) {
+  .bar { padding-inline: 12px; gap: 8px; }
+  .bar nav { gap: 8px; }
+  .bar a { font-size: 14px; }
+  .bar .name { gap: 6px; font-size: 15px; flex-shrink: 0; }
+  .name img { width: 28px; }
+  .bar .pill { padding-inline: 8px; }
+}
 .screen img { filter: brightness(.7) saturate(.9); }
