@@ -3,6 +3,12 @@ import { LOCALE, UI, t, tn } from "./i18n.js";
 
 const COMMA = new Intl.NumberFormat(LOCALE).format(1.5).includes(",");
 export const clock = (min) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+// Days on which work was measured, with the words for it. Cloud work has no days here: the words say so, and without measured days there is nothing to show.
+export function workdays(rows, cloud) {
+  const n = new Set(rows.filter((r) => r.minutes).map((r) => r.day)).size;
+  if (cloud) return n ? [n, t(n === 1 ? "day with measured work" : "days with measured work")] : null;
+  return [n, t(n === 1 ? "day with work" : "days with work")];
+}
 export const cents = (amount) => Math.round(amount * 100);
 export const money = (c) => new Intl.NumberFormat(LOCALE, { style: "currency", currency: UI.currency }).format(c / 100);
 // "1.250,50", "1,250.50" and "85" are all read correctly; nonsense or a negative amount becomes 0.

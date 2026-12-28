@@ -96,13 +96,19 @@ def names_allowed(folder: str) -> bool:
 
 def install(folder: str) -> int:
     """Puts the script and the pictures in the Scriptable folder if they are missing or older. Returns the number of files copied."""
-    def body(path):
+    def parts(path):
+        """The first three lines (colour and icon, yours to change in Scriptable) and the rest."""
         with open(path, "rb") as fh:
-            return fh.read().split(b"\n", 3)[-1]     # the first three lines (colour and icon) are yours to change in Scriptable
+            lines = fh.read().split(b"\n", 3)
+        return lines[:3], lines[-1]
     done, script = 0, os.path.join(os.path.dirname(folder), SCRIPT)
     ours, pictures = os.path.join(SOURCE, SCRIPT), os.path.join(SOURCE, "images")
-    if not os.path.isfile(script) or body(script) != body(ours):
-        shutil.copyfile(ours, script)
+    top, new = parts(ours)
+    mine, old = parts(script) if os.path.isfile(script) else ([], None)
+    if old != new:
+        yours = len(mine) == 3 and all(ln.startswith(b"//") for ln in mine) and b"icon-color" in mine[2]
+        with open(script, "wb") as fh:
+            fh.write(b"\n".join([*(mine if yours else top), new]))
         done += 1
     os.makedirs(os.path.join(folder, "images"), exist_ok=True)
     for name in sorted(os.listdir(pictures)):
@@ -219,17 +225,21 @@ class Widget:
         self.last, self.wrote, self.status = body, time.time(), "ok"
         return True
 
+    def round(self):
+        try:
+            self.check()
+            self.write()
+        except Exception as exc:  # noqa: BLE001 - the widget must never stop the office
+            self.last = None        # write again as soon as it works, so that the status is right again too
+            if self._status != type(exc).__name__:
+                self.status = type(exc).__name__
+                print(f"iPhone widget: writing does not work yet ({self._status})", flush=True)
+        self.alive = time.time()
+
     def run(self):
         def loop():
             while True:
-                try:
-                    self.check()
-                    self.write()
-                except Exception as exc:  # noqa: BLE001 - the widget must never stop the office
-                    if self._status != type(exc).__name__:
-                        self.status = type(exc).__name__
-                        print(f"iPhone widget: writing does not work yet ({self._status})", flush=True)
-                self.alive = time.time()
+                self.round()
                 time.sleep(self.every if self.wrote else 20)
         if self.folder:
             threading.Thread(target=loop, daemon=True).start()

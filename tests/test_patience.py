@@ -184,3 +184,24 @@ def test_no_permission_is_an_answer(dead_disk):
     s = StateBuilder(cfg).stats
     s.collect()
     assert [r["key"] for r in s.files.values()] == [tree]
+
+
+def test_a_worktree_file_we_may_not_read_is_no_answer(tmp_path, monkeypatch):
+    monkeypatch.setattr(patience, "_known", {}), monkeypatch.setattr(gitinfo, "_refused", {})
+    main, tree = tmp_path / "shop", tmp_path / "trees" / "fix"
+    (main / ".git" / "worktrees" / "fix").mkdir(parents=True), (tree / "src").mkdir(parents=True)
+    (tree / ".git").write_text(f"gitdir: {main}/.git/worktrees/fix\n")
+    here = str(tree / "src")
+
+    def refuse(*a, **kw):
+        raise PermissionError
+    monkeypatch.setattr(gitinfo, "open", refuse, raising=False)
+    with pytest.raises(gitinfo.NotYet):
+        gitinfo.find_root(here, sure=True)
+    assert gitinfo.find_root(here) == str(tree)                                   # on screen a guess will do
+    monkeypatch.setattr(gitinfo.time, "monotonic", lambda real=time.monotonic: real() + 90000)
+    assert gitinfo.find_root(here, sure=True) == str(tree)                        # refused for a day: better there than lost
+    monkeypatch.setattr(gitinfo, "open", open)
+    assert gitinfo.find_root(here, sure=True) == str(main)
+    monkeypatch.setattr(gitinfo, "open", refuse)
+    assert gitinfo.find_root(here, sure=True) == gitinfo.find_root(here) == str(main)      # what we knew stays

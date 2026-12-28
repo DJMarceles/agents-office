@@ -198,3 +198,13 @@ def test_cloud_line_only_on_request():
     assert (off["minutes"], off["total"], off["clouds"]) == (60, 12100, []) and "loud" not in csv_off
     assert (on["minutes"], on["amount"], on["cloudMinutes"], on["net"], on["total"]) == (60, 10000, 30, 15000, 18150)
     assert "Total measured;60" in csv_on and "Total cloud work;30;0,50;50,00" in csv_on and "Together;;;150,00" in csv_on
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_days_only_say_what_was_measured():
+    calc = os.path.join(os.path.dirname(__file__), "..", "web", "js", "hours-calc.js")
+    code = """import(require('url').pathToFileURL(%s)).then((m) => { const day = (d, n) => ({ day: d, minutes: n });
+      console.log(JSON.stringify([m.workdays([], true), m.workdays([day('1', 5), day('1', 9), day('2', 0)], true), m.workdays([day('1', 5), day('2', 5)], false), m.workdays([], false)])); })""" % json.dumps(calc)
+    only_cloud, mixed, measured, none = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True, timeout=30).stdout)
+    assert only_cloud is None                                       # reported hours next to '0 days with work' would be wrong
+    assert mixed == [1, "day with measured work"] and measured == [2, "days with work"] and none == [0, "days with work"]

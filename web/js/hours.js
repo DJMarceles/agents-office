@@ -1,6 +1,6 @@
 // Agents Office · Hours overview for a client. The document only contains the projects you ticked.
 import { LOCALE, UI, esc, t, translatePage } from "./i18n.js";
-import { cents, clock, costCsv, csv, modelTotals, money, parseRate, summary, tokens, tokensMissing } from "./hours-calc.js";
+import { cents, clock, costCsv, csv, modelTotals, money, parseRate, summary, tokens, tokensMissing, workdays } from "./hours-calc.js";
 import { costPage } from "./costs.js";
 
 translatePage();
@@ -86,7 +86,7 @@ function draw() {
   $("pdf").disabled = !on.length || $("tokens").checked && (!costs || costs.closed);   // never a document in which the models are missing without a word
   document.title = [t("Hours overview"), client, data ? t("{a} to {b}", { a: data.from, b: data.to }) : ""].filter(Boolean).join(" ");
   if (!on.length) { $("doc").innerHTML = `<p class="empty">${T("Tick one or more projects on the left to make the overview.")}</p>`; return; }
-  const sum = summary(on, o), pay = o.rate > 0 || o.own && o.ownRate > 0, days = new Set(data.rows.filter((r) => r.minutes).map((r) => r.day)).size;
+  const sum = summary(on, o), pay = o.rate > 0 || o.own && o.ownRate > 0, days = workdays(data.rows, sum.clouds.length > 0);
   const cols = 2 + (o.own ? 1 : 0) + (pay ? 1 : 0);
   const cell = (v) => `<td>${v}</td>`, foot = (l, v, cls = "") => `<tr class="${cls}"><td colspan="${cols - 1}">${l}</td>${cell(v)}</tr>`;
   const byId = new Map(on.map((p) => [p.id, p])), th = (s, cls = "") => `<th${cls ? ` class="${cls}"` : ""}>${T(s)}</th>`, some = sum.clouds.length > 0;
@@ -95,7 +95,7 @@ function draw() {
   $("doc").innerHTML = `
     <header><div>${UI.logo ? `<img class="logo" src="/api/logo" alt="">` : ""}<h1>${T("Hours overview")}</h1><p>${T("{a} up to and including {b}", { a: nice(data.from), b: nice(data.to) })}</p></div>
       <dl>${client ? `<dt>${T("For")}</dt><dd>${esc(client)}</dd>` : ""}<dt>${T("By")}</dt><dd>${esc($("sender").value.trim())}</dd><dt>${T("Made on")}</dt><dd>${esc(nice(iso(new Date())))}</dd></dl></header>
-    <div class="sum"><div><b>${clock(sum.minutes)}</b><span>${some ? T("agent hours measured (hours:minutes)") : T("agent hours in total (hours:minutes)")}</span></div>${some ? `<div><b>${clock(sum.cloudMinutes)}</b><span>${T("reported by the cloud")}</span></div>` : ""}${pay ? `<div><b>${money(sum.total)}</b><span>${T(o.vat ? "including VAT" : UI.vat ? "excluding VAT" : "in total")}</span></div>` : ""}<div><b>${days}</b><span>${T(days === 1 ? "day with work" : "days with work")}</span></div></div>
+    <div class="sum"><div><b>${clock(sum.minutes)}</b><span>${some ? T("agent hours measured (hours:minutes)") : T("agent hours in total (hours:minutes)")}</span></div>${some ? `<div><b>${clock(sum.cloudMinutes)}</b><span>${T("reported by the cloud")}</span></div>` : ""}${pay ? `<div><b>${money(sum.total)}</b><span>${T(o.vat ? "including VAT" : UI.vat ? "excluding VAT" : "in total")}</span></div>` : ""}${days ? `<div><b>${days[0]}</b><span>${esc(days[1])}</span></div>` : ""}</div>
     <h2>${T("Per project")}</h2>
     <table><thead><tr>${th("Project")}${th("Agent hours")}${o.own ? th("Guidance") : ""}${pay ? th("Amount") : ""}</tr></thead>
       <tbody>${sum.lines.filter((l) => !some || l.minutes || l.own || !byId.get(l.id).cloud).map((l) => `<tr><td>${label(l.id)}</td>${cell(clock(l.minutes))}${o.own ? cell(clock(l.own)) : ""}${pay ? cell(money(l.amount)) : ""}</tr>`).join("")}</tbody>

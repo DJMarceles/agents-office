@@ -18,6 +18,10 @@
 - Projects stay in view when their folder cannot be read for a moment.
 - Your own project names stay when their file cannot be read for a moment, and a name that could not be saved is not shown as if it was.
 - `mac-app/install.sh` only removes the app you have once the new one is in its place, says so when signing fails, and recognises an open app in a folder such as `Apps (test)`.
+- A `.git` file of a worktree that may not be read for a moment no longer puts hours under that worktree.
+- An update of the iPhone widget keeps the colour and icon you chose in Scriptable, and `/api/health` no longer shows a fault that is over.
+- The hours document no longer says "0 days with work" next to hours that the cloud reported.
+- A git repository in your home folder, for your settings, no longer gives its name to cloud work in other folders. For this, run `cloud/install.sh` again in your cloud environment.
 - The key of your own relay is only sent over https or to this computer itself, and never along to another address.
 
 **Update**: `git pull`, start the office again and reload the page. The Mac app does not need to be built again.

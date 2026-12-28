@@ -262,3 +262,14 @@ def test_project_name_is_the_main_folder_and_both_hooks_are_equal(tmp_path):
     with open(os.path.join(ROOT, "cloud", "install.sh"), encoding="utf-8") as a, open(os.path.join(ROOT, "cloud", "report.py"), encoding="utf-8") as c:
         inside = a.read().split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
         assert [x for x in inside.splitlines() if x.strip()] == [x for x in c.read().splitlines() if x.strip()]
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_a_repository_in_the_home_folder_does_not_name_your_projects(tmp_path, monkeypatch, remote):
+    home, foo = tmp_path / "sam", tmp_path / "sam" / "work" / "foo"
+    foo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(home)], check=True)
+    if remote:
+        subprocess.run(["git", "-C", str(home), "remote", "add", "origin", "https://example.com/sam/dotfiles.git"], check=True)
+    monkeypatch.setenv("HOME", str(home))
+    assert hook_file.project(str(foo)) == "foo" and hook_file.project(str(home)) == ""

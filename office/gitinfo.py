@@ -14,6 +14,10 @@ TTL = 10.0
 PENDING = object()          # the folder has not answered yet; something else than "no project folder"
 
 
+_refused: dict = {}         # folder -> since when we may not read its .git file, and the folder that has to do until then
+REFUSED_S = 86400
+
+
 class NotYet(Exception):
     """The folder does not answer yet, so it is not known which project it belongs to."""
 
@@ -44,9 +48,12 @@ def find_root(path: str | None, sure: bool = False) -> str | None:
     """Project folder of a path. A git worktree counts towards the main folder of the same project.
     sure: raise NotYet if the folder does not answer, for whoever writes the answer down for good."""
     root = patience.ask("root", path, _find_root, PENDING) if path else None
-    if root is PENDING and sure:
+    if root is not PENDING:
+        return root
+    since, guess = _refused.get(path, (None, None))
+    if sure and (since is None or time.monotonic() - since < REFUSED_S):    # refused for a day: better under the worktree than lost
         raise NotYet
-    return None if root is PENDING else root
+    return guess
 
 
 def is_repo(path: str) -> bool:
@@ -61,7 +68,13 @@ def _find_root(path: str) -> str | None:
         if what == "dir":
             return p
         if what == "file":
-            return _main_of_worktree(dot) or p
+            try:
+                main = _main_of_worktree(dot)
+            except PermissionError:       # it is there, so it does belong to a project: that is not an answer yet
+                _refused.setdefault(path, (time.monotonic(), p))
+                raise
+            _refused.pop(path, None)
+            return main or p
         p = os.path.dirname(p)
     return None
 
@@ -70,7 +83,7 @@ def _main_of_worktree(dotgit: str) -> str | None:
     try:
         with open(dotgit, encoding="utf-8") as fh:
             target = fh.read(4096).partition("gitdir:")[2].strip()
-    except (FileNotFoundError, PermissionError, ValueError):
+    except (FileNotFoundError, ValueError):
         return None
     main, sep, _ = target.partition("/.git/worktrees/")
     return main if sep and patience.kind(main) == "dir" else None

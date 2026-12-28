@@ -32,11 +32,15 @@ def doing(tool: str, cmd: str) -> str:
     return "agents" if tool in WAIT else "reading" if tool in READ else "coding" if tool in EDIT else "testing" if TEST.search(cmd) else "running"
 def project(cwd: str) -> str:
     try:
-        url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True, timeout=2).stdout.strip()
-        if url:
-            return re.sub(r"\.git$", "", re.split(r"[/:]", url)[-1])
-        # no remote repository: the main folder of the project, not the subfolder where the work happens to be
-        cwd = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=2).stdout.strip() or cwd
+        home = os.path.realpath(os.path.expanduser("~"))
+        if os.path.realpath(cwd) == home:
+            return ""
+        top = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=2).stdout.strip()
+        if top and os.path.realpath(top) != home:   # a repository in the home folder, for settings, is not the project
+            url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True, timeout=2).stdout.strip()
+            if url:
+                return re.sub(r"\.git$", "", re.split(r"[/:]", url)[-1])
+            cwd = top   # no remote repository: the main folder of the project, not the subfolder where the work happens to be
     except (OSError, subprocess.SubprocessError):
         pass
     name = os.path.basename((cwd or "").rstrip("/"))

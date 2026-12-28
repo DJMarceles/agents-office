@@ -176,7 +176,22 @@ def test_places_script_and_pictures_once_and_keeps_your_icon(tmp_path):
     script.write_text("\n".join(lines[:2] + ["// icon-color: blue; icon-glyph: magic;"] + lines[3:]))
     assert install(folder) == 0 and "blue" in script.read_text()
     script.write_text(script.read_text() + "old")
-    assert install(folder) == 1 and not script.read_text().endswith("old")
+    assert install(folder) == 1 and script.read_text().split("\n") == lines[:2] + ["// icon-color: blue; icon-glyph: magic;"] + lines[3:]   # an update keeps them too
+    script.write_text("alert(1)\n\n\nsomething else")
+    assert install(folder) == 1 and script.read_text().split("\n") == lines             # no lines of Scriptable at the top: then all of ours
+
+
+def test_a_fault_that_is_over_leaves_the_status(tmp_path):
+    b = Builder(state(agent("a", "waiting")))
+    w = Widget({"iphone_widget": True, "widget_dir": str(tmp_path / "Agents Office")}, b, sent=lambda path: None)
+    w.round()
+    assert w.status == "ok"
+    works, b.get = b.get, lambda: 1 / 0
+    w.round()
+    assert w.status == "ZeroDivisionError"
+    b.get = works
+    w.round()                                                       # nothing new to tell, but it does work again
+    assert w.status == "ok"
 
 
 def test_no_ok_when_the_scriptable_folder_is_gone(tmp_path):
