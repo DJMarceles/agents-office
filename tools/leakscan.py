@@ -10,6 +10,7 @@ A deliberate exception goes in tools/leakscan-allow.txt as exact text. Standard 
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -69,6 +70,8 @@ def scan(name: str, data: bytes, allow: list[str], words: list[str]):
             yield 0, "word from your own list in the file name", w
     if NEVER.search(name):
         yield 0, "this file must never be in git", ""
+        return
+    if hashlib.sha256(data).hexdigest() in allow:   # one exact file, such as a font
         return
     if name.lower().endswith(IMAGE):
         note = picture_note(data)

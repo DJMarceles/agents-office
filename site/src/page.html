@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{csp}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="https://agents-office.marcelesai.com/{{path}}">
+<link rel="alternate" hreflang="en" href="https://agents-office.marcelesai.com/">
+<link rel="alternate" hreflang="nl" href="https://agents-office.marcelesai.com/nl/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="https://agents-office.marcelesai.com/{{path}}">
+<meta property="og:image" content="https://agents-office.marcelesai.com/assets/social-preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="{{up}}demo/icon.svg">
+<link rel="preload" href="{{up}}assets/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{up}}assets/page.css">
+<script src="{{up}}assets/page.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">{{skip}}</a>
+<header class="bar">
+  <a class="name" href="#top"><img src="{{up}}demo/icon.svg" alt="" width="28" height="28">Agents Office</a>
+  <nav aria-label="{{nav}}">
+    <a class="wide" href="#demo">Demo</a>
+    <a class="wide" href="#install">{{nav_install}}</a>
+    <a href="{{other_href}}" hreflang="{{other}}" lang="{{other}}">{{other_name}}</a>
+    <a class="pill" href="https://github.com/DJMarceles/agents-office">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="hero-text">
+    <h1>{{h1}}</h1>
+    <p class="lead">{{lead}}</p>
+    <p class="acts"><a class="btn" href="{{demo}}" data-demo>{{cta_demo}}</a><a class="btn quiet" href="#install">{{cta_install}}</a></p>
+    <p class="fine">{{fine}}</p>
+  </div>
+  <img class="office" src="{{up}}assets/office-cutout.webp" width="1610" height="1446" alt="{{alt_office}}" fetchpriority="high">
+</section>
+
+<section class="demo" id="demo">
+  <div class="wrap">
+    <h2>{{demo_h}}</h2>
+    <p>{{demo_p}}</p>
+    <div class="screen" id="screen">
+      <img src="{{up}}assets/{{poster}}" width="1440" height="900" alt="{{alt_demo}}" loading="lazy">
+      <a class="btn start" id="start" href="{{demo}}" data-title="{{demo_title}}">{{demo_start}}</a>
+    </div>
+    <p class="fine under"><span>{{demo_note}}</span> <a href="{{demo}}" target="_blank" rel="noopener">{{demo_full}}</a></p>
+  </div>
+</section>
+
+<section class="wrap states">
+  <h2>{{states_h}}</h2>
+  <dl>
+    <div class="work"><dt>{{s1}}</dt><dd>{{s1_p}}</dd></div>
+    <div class="wait"><dt>{{s2}}</dt><dd>{{s2_p}}</dd></div>
+    <div class="rest"><dt>{{s3}}</dt><dd>{{s3_p}}</dd></div>
+  </dl>
+  <img class="shot" src="{{up}}assets/agents.jpg" width="1632" height="580" alt="{{alt_agents}}" loading="lazy">
+</section>
+
+<section class="wrap pair">
+  <div><h2>{{hours_h}}</h2><p>{{hours_p}}</p><p>{{hours_p2}}</p></div>
+  <img class="shot" src="{{up}}assets/client-{{lang}}.jpg" width="1700" height="1062" alt="{{alt_hours}}" loading="lazy">
+</section>
+<section class="wrap pair flip">
+  <div><h2>{{costs_h}}</h2><p>{{costs_p}}</p><p>{{costs_p2}}</p></div>
+  <img class="shot" src="{{up}}assets/costs-{{lang}}.jpg" width="1700" height="1062" alt="{{alt_costs}}" loading="lazy">
+</section>
+<section class="wrap pair">
+  <div><h2>{{leave_h}}</h2><p>{{leave_p}}</p></div>
+  <img class="shot" src="{{up}}assets/departures.jpg" width="1400" height="928" alt="{{alt_leave}}" loading="lazy">
+</section>
+
+<section class="install" id="install">
+  <div class="wrap">
+    <h2>{{install_h}}</h2>
+    <p class="lead">{{install_p}}</p>
+    <div class="ways">
+      <div>
+        <h3>{{way1_h}}</h3>
+        <p>{{way1_p}}</p>
+        <pre id="cmd"><code>git clone https://github.com/DJMarceles/agents-office.git
+cd agents-office
+python3 server.py --demo</code></pre>
+        <button class="copy" data-copy="cmd" data-done="{{copied}}">{{copy_cmd}}</button>
+        <p>{{{way1_next}}}</p>
+      </div>
+      <div>
+        <h3>{{way2_h}}</h3>
+        <p>{{way2_p}}</p>
+        <pre id="prompt" tabindex="0"><code>{{agent_prompt}}</code></pre>
+        <button class="copy" data-copy="prompt" data-done="{{copied}}">{{copy_prompt}}</button>
+      </div>
+    </div>
+    <p class="acts"><a class="btn" href="https://github.com/DJMarceles/agents-office">{{cta_github}}</a><a class="btn quiet" href="https://github.com/DJMarceles/agents-office/archive/refs/heads/main.zip">{{cta_zip}}</a></p>
+  </div>
+</section>
+
+<section class="wrap honest">
+  <h2>{{honest_h}}</h2>
+  <div class="cols">
+    <div><h3>{{need_h}}</h3><ul>{{{need}}}</ul></div>
+    <div><h3>{{exp_h}}</h3><ul>{{{exp}}}</ul></div>
+    <div><h3>{{safe_h}}</h3><ul>{{{safe}}}</ul></div>
+  </div>
+  <p>{{{support}}}</p>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>{{{made}}}</p>
+    <p>{{legal}}</p>
+    <p>{{{privacy}}}</p>
+  </div>
+</footer>
+</body>
+</html>

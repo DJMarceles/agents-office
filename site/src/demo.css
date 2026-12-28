@@ -1,0 +1,42 @@
+/* Agents Office online demo · The app is made for a computer screen; this makes it fit a phone. */
+.small .topbar { height: 56px; padding: 0 12px; gap: 8px; }
+.small .brand { min-width: 0; max-width: none; flex: 1; gap: 8px; }
+.small .brand-mark { width: 28px; height: 28px; }
+.small .brand-title { font-size: 14px; }
+.small .brand-sub, .small .counters, .small .legend, .small .cam-presets, .small #presentBtn, .small #popBtn, .small .fb-title, .small .fb-sep, .small .replay-note { display: none; }
+.small .top-right { flex: none; margin: 0; gap: 6px; }
+.small .top-btn { height: 40px; padding: 0 12px; }
+.small .top-right .seg-btn { height: 34px; padding: 0 10px; font-size: 0; }
+.small .top-right .seg-btn small { display: inline; font-size: 12px; text-transform: capitalize; }
+.small .stage { height: calc(100% - 56px); }
+.small .floorbar { left: 0; right: 0; top: auto; bottom: 0; flex-direction: row; align-items: center; overflow-x: auto; scrollbar-width: none; border-radius: 0; border-width: 1px 0 0; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)); }
+.small .fb-floors { flex-direction: row; max-height: none; overflow: visible; flex: none; }
+.small .fb-btn { flex: none; height: 44px; }
+.small .camdock { right: 10px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); }
+.small.small body.board-open .board { display: flex; left: 10px; right: 10px; width: auto; top: auto; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); max-height: 46%; }
+.small body.board-open .camdock { display: none; }
+.small .drawer { top: 30%; width: 100%; max-width: none; border-radius: 18px 18px 0 0; transform: translateY(104%); }
+.small .drawer.open { transform: none; }
+.small .replaybar { left: 10px; right: 10px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); transform: none; width: auto; min-width: 0; flex-wrap: wrap; }
+.small .replaybar select { flex: 1 1 100%; max-width: none; height: 40px; font-size: 16px; }
+.small .replaybar .scrub-wrap { flex: 1 1 100%; }
+.small body.replay .camdock { display: none; }
+.small .walk-hint { white-space: normal; width: calc(100% - 32px); text-align: center; bottom: 130px; }
+.small .overview { padding: 8px; }
+.small .rl b { font-size: 10.5px; }
+.small .rl { padding: 2px 7px 2px 5px; gap: 5px; }
+.small .rl.zone, .small .rl.floor small { display: none; }
+#loading { position: fixed; inset: 0; z-index: 99; display: grid; place-content: center; justify-items: center; gap: 14px; background: #0F172A; color: #E2E8F0; font: 600 15px/1.4 system-ui, sans-serif; text-align: center; padding: 24px; transition: opacity .4s; }
+#loading.gone { opacity: 0; pointer-events: none; }
+#loading progress { width: 220px; height: 6px; accent-color: #0D9488; }
+a.demo-back { display: inline-flex; align-items: center; white-space: nowrap; text-decoration: none; background: #0D9488; border-color: #0D9488; color: #fff; }
+.small #btnReplay::before { content: "▶"; font-size: 12px; }
+.small .top-right #btnReplay small { display: none; }
+.small .brand-title b { display: none; }
+.small .brand-title .sample { margin: 0; }
+.small #btnLive { font-size: 0; }
+.small #btnLive .live-dot { margin: 0; }
+.small .top-right .seg-btn { min-width: 34px; justify-content: center; }
+.small .rec-badge { height: 38px; font-size: 12.5px; padding: 0 14px 0 12px; white-space: nowrap; }
+.small .rec-sub { display: none; }
+.small .replaybar select { min-width: 0; width: 100%; }

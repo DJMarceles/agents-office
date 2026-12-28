@@ -8,3 +8,9 @@ xoxb-123456789012-abcdefghijkl
 AKIAIOSFODNN7EXAMPLE
 https://user:pw123@github.com/x/y
 DJMarceles
+# The website: its own address, the maker, and the font (Manrope, SIL Open Font License; this is the fingerprint of the file).
+agents-office.marcelesai.com
+https://marcelesai.com
+https://scripts.sil.org
+http://scripts.sil.org
+8f0d4877beac82c6ff9ebc3ea7192e5e711aec7dd6dce36fb82f1461544c4a46
