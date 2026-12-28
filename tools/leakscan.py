@@ -65,8 +65,11 @@ def picture_note(data: bytes) -> str:
 
 def scan(name: str, data: bytes, allow: list[str], words: list[str]):
     """Yields (line number, what, piece of text). Keys are never repeated in full."""
+    shown = name
+    for a in allow:
+        shown = shown.replace(a, " ")
     for w in words:
-        if w.lower() in name.lower():
+        if w.lower() in shown.lower():
             yield 0, "word from your own list in the file name", w
     if NEVER.search(name):
         yield 0, "this file must never be in git", ""
