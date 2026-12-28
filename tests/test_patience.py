@@ -1,5 +1,6 @@
 """A folder that does not answer (macOS is asking for permission) may never stop the office."""
 import datetime as dt
+import errno
 import json
 import os
 import threading
@@ -78,7 +79,7 @@ def dead_disk(tmp_path, monkeypatch):
     monkeypatch.setattr(gitinfo, "_cache", {})
     monkeypatch.setattr(state.stats.Stats, "run", lambda self: None)
     state._scan_cache.clear()
-    disk, back, real = tmp_path / "gone", threading.Event(), {n: getattr(os.path, n) for n in ("isdir", "isfile", "exists")}
+    disk, back, look = tmp_path / "gone", threading.Event(), os.stat
     main, tree = disk / "shop", disk / "trees" / "fix"
     (main / ".git" / "worktrees" / "fix").mkdir(parents=True), tree.mkdir(parents=True)
     (tree / ".git").write_text(f"gitdir: {main}/.git/worktrees/fix\n")
@@ -87,12 +88,15 @@ def dead_disk(tmp_path, monkeypatch):
     now = time.time()
     log.write_text("".join(json.dumps({"type": "user", "timestamp": dt.datetime.fromtimestamp(now - 300 + i * 60, dt.timezone.utc).isoformat(), "cwd": str(tree),
                                        "sessionId": "a", "message": {"role": "user", "content": "x"}}) + "\n" for i in range(5)))
-    for name, look in real.items():
-        def slow(path, look=look):
-            if str(path).startswith(str(disk)):
-                back.wait(20)
-            return look(path)
-        monkeypatch.setattr(os.path, name, slow)
+
+    def slow(path, *a, **kw):
+        if str(path).startswith(str(disk)):
+            back.wait(20)
+            if back.error:
+                raise OSError(back.error, "the drive does not answer")
+        return look(path, *a, **kw)
+    back.error = 0
+    monkeypatch.setattr(os, "stat", slow)
     cfg = {"claude_projects_dir": str(tmp_path / "logs"), "codex_sessions_dir": "", "project_dirs": [], "bots_dirs": [], "stats": True,
            "stats_file": str(tmp_path / "s.json"), "categories_file": "", "hours_dir": str(tmp_path / "hours")}
     yield cfg, back, str(main), str(tree)
@@ -158,3 +162,25 @@ def test_a_folder_that_cannot_be_read_keeps_its_projects(tmp_path, monkeypatch):
     monkeypatch.setattr(gitinfo.os, "listdir", real)
     (tmp_path / "shop" / ".git").rmdir()
     assert names() == [] and gitinfo.scan([str(tmp_path / "none")]) == []
+
+
+@pytest.mark.parametrize("error", [errno.ETIMEDOUT, errno.EIO, errno.ESTALE])
+def test_a_drive_that_gives_an_error_is_not_an_answer_either(dead_disk, error):
+    cfg, back, main, _ = dead_disk
+    back.error = error
+    back.set()
+    b = StateBuilder(cfg)
+    b.stats.collect()
+    assert not b.stats.files and not b.stats.book.logs and b.leave.listing(b.get(0))
+    back.error = 0
+    b.stats.collect()
+    assert [r["key"] for r in b.stats.files.values()] == [main]
+
+
+def test_no_permission_is_an_answer(dead_disk):
+    cfg, back, _, tree = dead_disk
+    back.error = errno.EACCES                                                     # you said no: then the folder of the log is all we have
+    back.set()
+    s = StateBuilder(cfg).stats
+    s.collect()
+    assert [r["key"] for r in s.files.values()] == [tree]

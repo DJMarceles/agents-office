@@ -6,7 +6,9 @@ folder runs on the side: we wait a moment, go on with what we knew, and pick up 
 """
 from __future__ import annotations
 
+import errno
 import os
+import stat
 import sys
 import threading
 import time
@@ -14,6 +16,7 @@ from contextlib import contextmanager
 
 WAIT = 4.0          # how long a first look may take before we go on without it
 _PLACES = (("Documents", "Documents"), ("Desktop", "Desktop"), ("Downloads", "Downloads"), ("Library/Mobile Documents", "iCloud Drive"), ("Library/CloudStorage", "cloud storage"))
+_ANSWERS = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG, errno.EACCES, errno.EPERM)     # not there, or not for us
 _lock = threading.Lock()
 _jobs: dict = {}    # (question, folder) -> _Job that has no answer yet
 _known: dict = {}   # (question, folder) -> last answer
@@ -69,6 +72,20 @@ def _look(key, job: _Job, look):
             _known[key] = answer[0]
         _jobs.pop(key, None)
     job.done.set()
+
+
+def kind(path: str) -> str:
+    """"dir", "file" or "" for nothing we can see. os.path.isdir also says no when a network drive gives an error;
+    that is no answer, so here the error goes on to ask(), which keeps what we knew."""
+    try:
+        mode = os.stat(path).st_mode
+    except ValueError:
+        return ""
+    except OSError as exc:
+        if exc.errno in _ANSWERS:
+            return ""
+        raise
+    return "dir" if stat.S_ISDIR(mode) else "file" if stat.S_ISREG(mode) else ""
 
 
 def waiting(longer_than: float = 6.0) -> list[str]:

@@ -50,16 +50,17 @@ def find_root(path: str | None, sure: bool = False) -> str | None:
 
 
 def is_repo(path: str) -> bool:
-    return patience.ask("is_repo", path, lambda p: os.path.exists(os.path.join(p, ".git")), False)
+    return patience.ask("is_repo", path, lambda p: bool(patience.kind(os.path.join(p, ".git"))), False)
 
 
 def _find_root(path: str) -> str | None:
     p, home = path, os.path.expanduser("~")
     while p and p != "/" and p != home:  # a .git in the home folder must not merge all projects into one
         dot = os.path.join(p, ".git")
-        if os.path.isdir(dot):
+        what = patience.kind(dot)
+        if what == "dir":
             return p
-        if os.path.isfile(dot):
+        if what == "file":
             return _main_of_worktree(dot) or p
         p = os.path.dirname(p)
     return None
@@ -69,10 +70,10 @@ def _main_of_worktree(dotgit: str) -> str | None:
     try:
         with open(dotgit, encoding="utf-8") as fh:
             target = fh.read(4096).partition("gitdir:")[2].strip()
-    except (OSError, ValueError):
+    except (FileNotFoundError, PermissionError, ValueError):
         return None
     main, sep, _ = target.partition("/.git/worktrees/")
-    return main if sep and os.path.isdir(main) else None
+    return main if sep and patience.kind(main) == "dir" else None
 
 
 def repo_info(path: str) -> dict | None:
@@ -84,7 +85,7 @@ def repo_info(path: str) -> dict | None:
 
 def _repo_info(path: str) -> dict | None:
     info = None
-    if os.path.exists(os.path.join(path, ".git")):
+    if patience.kind(os.path.join(path, ".git")):
         branch = (run_git(path, "symbolic-ref", "--short", "-q", "HEAD") or "").strip() or \
             (run_git(path, "rev-parse", "--short", "HEAD") or "").strip() or None
         status = None if _own_filters(path) else run_git(path, "status", "--porcelain", "--ignore-submodules=all")

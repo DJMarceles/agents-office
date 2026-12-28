@@ -50,7 +50,7 @@ def good_link(url) -> bool:
 
 def _there(folder: str | None) -> bool:
     """Does this folder still exist? As long as it does not answer we do not say that it is gone."""
-    return bool(folder) and patience.ask("is_dir", folder, os.path.isdir, True)
+    return bool(folder) and patience.ask("is_dir", folder, lambda p: patience.kind(p) == "dir", True)
 
 
 class Leave:
