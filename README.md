@@ -2,6 +2,8 @@
 
 **See what your AI agents are really doing, how many hours and tokens they put into each project, and whether your rate covers that.**
 
+[Website](https://agents-office.marcelesai.com) · [Try the demo in your browser](https://agents-office.marcelesai.com/demo/index.html) · [Nederlands](https://agents-office.marcelesai.com/nl/)
+
 Agents Office reads the log files that Claude Code and Codex already keep on your computer and turns them into a small 3D office. Every agent sits in the room of its project. From the same logs it makes an hours overview per client, shows what the tokens cost, and gives a time-savings estimate that shows its own assumptions.
 
 ![The office with invented sample projects](docs/images/office.jpg)
