@@ -14,7 +14,8 @@ const GLOW = { active: "#10E39A", waiting: "#FFA51F", idle: "#8FA3BD", pause: "#
 
 // one material per status, shared by everybody; the light breathes with one clock
 const amp = { value: 1.15 }, mats = new Map(), rings = new Map();
-const bodyMat = (s) => { if (!mats.has(s)) mats.set(s, glowMaterial(GLOW[s], amp)); return mats.get(s); };
+export const figureFill = { value: 0 };
+const bodyMat = (s) => { if (!mats.has(s)) mats.set(s, glowMaterial(GLOW[s], amp, figureFill)); return mats.get(s); };
 // soft shadow and status ring on the floor in one plane
 function groundMat(s) {
   if (!rings.has(s)) rings.set(s, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: canvasTex(192, 192, (ctx) => {

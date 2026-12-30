@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**New**
+
+- After sunset the light in a room says what happens there: warm where an agent works, amber around an agent that waits for you, dim when nobody works. It uses the same status as the list on the right and is in the legend.
+- Morning, day, evening and night each have a light of their own. Outside gets darker at night, and glass no longer reflects a daylight sky in the evening.
+
 **Changed**
 
 - The office draws at most 30 frames per second while nobody operates the picture. A mouse, a key, a moving camera or the presentation brings full speed back at once.

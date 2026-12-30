@@ -80,15 +80,16 @@ export const box = (w, h, d, r = 0.01, seg = 12) => loft([[-h / 2, w / 2 - r, d 
 export const tube = (pts, r, seg = 12, rs = 5) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, rs);
 
 // material that reads roughness, metal and light per vertex; `col` is the light colour, `amp` the shared strength
-export function glowMaterial(col, amp) {
-  const u = { uGlow: { value: new THREE.Color(col) }, uAmp: amp };
+// fill: a little light of its own, so that figures stay readable in the dark
+export function glowMaterial(col, amp, fill = { value: 0 }) {
+  const u = { uGlow: { value: new THREE.Color(col) }, uAmp: amp, uFill: fill };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.6 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aM; varying vec3 vM;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvM=aM;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vM; uniform vec3 uGlow; uniform float uAmp;")
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vM; uniform vec3 uGlow; uniform float uAmp, uFill;")
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor=vM.x;").replace("#include <metalnessmap_fragment>", "float metalnessFactor=vM.y;")
-      .replace("#include <emissivemap_fragment>", "float gl=max(vM.z,0.); totalEmissiveRadiance+=uGlow*uAmp*gl+vColor.rgb*uAmp*max(-vM.z,0.); diffuseColor.rgb=mix(diffuseColor.rgb,uGlow*.4,gl);");
+      .replace("#include <emissivemap_fragment>", "float gl=max(vM.z,0.); totalEmissiveRadiance+=uGlow*uAmp*gl+vColor.rgb*uAmp*max(-vM.z,0.); diffuseColor.rgb=mix(diffuseColor.rgb,uGlow*.4,gl); totalEmissiveRadiance+=diffuseColor.rgb*uFill;");
   };
   m.customProgramCacheKey = () => "glow-shapes";
   return m;

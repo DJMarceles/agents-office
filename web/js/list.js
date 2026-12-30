@@ -6,10 +6,12 @@ const trunc = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, 
 const DOING = { reading: "is reading", coding: "is editing", testing: "is testing", running: "is running", thinking: "is thinking", waiting: "is done and waits for you" };
 const span = (s) => { s = Math.max(0, s); return s < 60 ? t("now") : s < 5400 ? t("{n} min", { n: Math.round(s / 60) }) : s < 129600 ? t("{n} h", { n: Math.round(s / 3600) }) : t("{n} d", { n: Math.round(s / 86400) }); };
 
+// everyone on the list; the room light in the evening uses the same agents and the same status
+export const listAgents = (st) => [...st.agents, ...(st.offstage || []).map((a) => ({ ...a, off: a.project })), ...st.bots];
 // only what the list needs; this also goes to the separate window
 export const listData = (st, places) => ({
   now: st.now, hidden: st.counts.hidden || 0,
-  agents: [...st.agents, ...(st.offstage || []).map((a) => ({ ...a, off: a.project })), ...st.bots].map((a) => ({ id: a.id, off: a.off, kind: a.kind, sub: a.sub, cloud: a.place === "cloud", status: a.status, activity: a.activity,
+  agents: listAgents(st).map((a) => ({ id: a.id, off: a.off, kind: a.kind, sub: a.sub, cloud: a.place === "cloud", status: a.status, activity: a.activity,
     title: a.kind === "bot" ? a.name : a.project_name || a.name, target: ["thinking", "waiting", "idle"].includes(a.activity) ? "" : a.target || "", since: a.open_since, last: a.last_t, spot: places[a.id] || "" })),
 });
 
