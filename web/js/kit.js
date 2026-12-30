@@ -12,6 +12,20 @@ export const C = {
 
 export const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 
+// Plain opaque materials of one scope differ only in colour, roughness and metalness. bakeStatic stores those three
+// per vertex, so everything of a floor that stands still shares one material and is drawn together, looking the same.
+const PLAIN = new WeakMap();
+function vertexMaterial() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aRM; varying vec2 vRM;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRM = aRM;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vRM;")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vRM.x;").replace("#include <metalnessmap_fragment>", "float metalnessFactor = vRM.y;");
+  };
+  m.customProgramCacheKey = () => "plain-vertex";
+  return m;
+}
+
 // ------------------------------------------------------------------ materials (per scope, so that a whole
 // floor or the roof can fade as one without touching the other floors)
 export class MatScope {
@@ -35,8 +49,11 @@ export class MatScope {
         : new THREE.MeshStandardMaterial(p);
     m.userData.baseOpacity = m.opacity; m.userData.baseTransparent = m.transparent; m.userData.baseDepthWrite = m.depthWrite;
     this.cache.set(key, m); this.list.push(m);
+    if (m.type === "MeshStandardMaterial" && !m.transparent && !o.emissive && !o.map && !o.side) PLAIN.set(m, this);
     return m;
   }
+  // one material for all plain colours of this scope, for merged geometry
+  get plain() { if (!this._plain) PLAIN.set(this._plain = this.own(vertexMaterial()), this); return this._plain; }
   own(m) { m.userData.baseOpacity = m.opacity; m.userData.baseTransparent = m.transparent; m.userData.baseDepthWrite = m.depthWrite; this.list.push(m); return m; }
   setVis(v) {
     if (Math.abs(v - this.vis) < 1e-4) return;
@@ -49,7 +66,7 @@ export class MatScope {
       m.depthWrite = fade ? false : m.userData.baseDepthWrite;
     }
   }
-  dispose() { for (const m of this.list) m.dispose(); this.cache.clear(); this.list = []; }
+  dispose() { for (const m of this.list) m.dispose(); this.cache.clear(); this.list = []; this._plain = null; }
 }
 
 // ------------------------------------------------------------------ rounded geometry (cached)
@@ -145,6 +162,8 @@ export function glowSprite(color, size, opacity = 0.8) {
   const s = new THREE.Sprite(m);
   s.scale.set(size, size, 1);
   s.userData.baseOpacity = opacity;
+  // a glow that is off adds nothing to the picture, so it is not drawn either
+  Object.defineProperty(s, "visible", { get: () => m.opacity > 0.004, set() {} });
   return s;
 }
 
@@ -165,7 +184,7 @@ export function blobShadow(size = 0.7, opacity = 0.28) {
 export const easeInOut = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 export const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-lambda * dt));
 
-// Merges static meshes per material (far fewer draw calls). Moving parts: userData.dyn = true.
+// Merges static meshes per material, and all plain colours of a scope together (far fewer draw calls). Moving parts: userData.dyn = true.
 export function bakeStatic(group) {
   group.updateMatrixWorld(true);
   const inv = group.matrixWorld.clone().invert(), sets = new Map();
@@ -173,30 +192,34 @@ export function bakeStatic(group) {
     if (o.userData.dyn) return;
     for (const c of o.children) walk(c);
     if (!o.isMesh || o.children.length || Array.isArray(o.material)) return;
-    const k = `${o.material.uuid}|${o.castShadow}|${o.receiveShadow}|${o.renderOrder}`;
+    const k = `${PLAIN.get(o.material)?.plain.uuid || o.material.uuid}|${o.castShadow}|${o.receiveShadow}|${o.renderOrder}`;
     if (!sets.has(k)) sets.set(k, []);
     sets.get(k).push(o);
   })(group);
   const v = new THREE.Vector3(), nm = new THREE.Matrix3(), m4 = new THREE.Matrix4();
   for (const list of sets.values()) {
     if (list.length < 2) continue;
+    const plain = PLAIN.get(list[0].material)?.plain;
     const count = list.reduce((n, o) => n + (o.geometry.index || o.geometry.attributes.position).count, 0);
-    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), uv = new Float32Array(count * 2), col = plain && new Float32Array(count * 3), rm = plain && new Float32Array(count * 2);
     let i = 0;
     for (const o of list) {
-      const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, ix = g.index;
+      const mt = o.material, g = o.geometry, K = g.attributes.color, R = g.attributes.aRM, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, ix = g.index;
       m4.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(m4);
       for (let q = 0, n = (ix || P).count; q < n; q++, i++) {
         const a = ix ? ix.getX(q) : q;
         v.fromBufferAttribute(P, a).applyMatrix4(m4).toArray(pos, i * 3);
         v.fromBufferAttribute(N, a).applyMatrix3(nm).normalize().toArray(nor, i * 3);
         if (U) { uv[i * 2] = U.getX(a); uv[i * 2 + 1] = U.getY(a); }
+        if (plain && R) { col[i * 3] = K.getX(a); col[i * 3 + 1] = K.getY(a); col[i * 3 + 2] = K.getZ(a); rm[i * 2] = R.getX(a); rm[i * 2 + 1] = R.getY(a); }   // was merged before
+        else if (plain) { mt.color.toArray(col, i * 3); rm[i * 2] = mt.roughness; rm[i * 2 + 1] = mt.metalness; }
       }
       o.removeFromParent();
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-    const m = new THREE.Mesh(geo, list[0].material);
+    if (plain) { geo.setAttribute("color", new THREE.BufferAttribute(col, 3)); geo.setAttribute("aRM", new THREE.BufferAttribute(rm, 2)); }
+    const m = new THREE.Mesh(geo, plain || list[0].material);
     m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; m.renderOrder = list[0].renderOrder; m.userData.baked = true;
     group.add(m);
   }
