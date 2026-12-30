@@ -1,7 +1,7 @@
 /* Agents Office · 3D office (Three.js, bundled locally). Real data only. */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
-import { C, damp, easeInOut, canvasTex, hash, sphereGeo } from "./js/kit.js";
+import { C, damp, easeInOut, canvasTex, hash, sphereGeo, bakeStatic } from "./js/kit.js";
 import { buildOffice, drawBoard, warScreenTex, drawWarScreen, leaveBoardTex, drawLeaveBoard, floorName, W, D, FH, WALL_H, CORR_Z, LIFT } from "./js/building.js";
 import { GARDEN, BREAKS } from "./js/garden.js";
 import { STAIR, Travel, seatOf } from "./js/connect.js";
@@ -218,19 +218,20 @@ function refreshRoomData(rooms) {
 }
 
 // ceiling with light panels: only visible while walking on the active floor
+const ceilingMat = new THREE.MeshStandardMaterial({ color: "#F7F2EA", roughness: 0.9, side: THREE.DoubleSide }), panelMat = new THREE.MeshBasicMaterial({ color: "#FFF8E7" });
 function makeCeiling(f) {
   const g = new THREE.Group();
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.3, D - 0.3), new THREE.MeshStandardMaterial({ color: "#F7F2EA", roughness: 0.9, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.3, D - 0.3), ceilingMat);
   m.rotation.x = Math.PI / 2; m.position.y = WALL_H - 0.02;
   g.add(m);
-  const lm = new THREE.MeshBasicMaterial({ color: "#FFF8E7" });
   const pg = new THREE.PlaneGeometry(1.6, 0.5);
   for (let x = -12; x <= 12; x += 3) for (const z of [-4.6, -1.0, 3.2]) {
     if (f.xT != null && x > f.xT) continue;
-    const p = new THREE.Mesh(pg, lm); p.rotation.x = Math.PI / 2; p.position.set(x, WALL_H - 0.03, z); g.add(p);
+    const p = new THREE.Mesh(pg, panelMat); p.rotation.x = Math.PI / 2; p.position.set(x, WALL_H - 0.03, z); g.add(p);
   }
   if (f.xT != null) { m.scale.x = (W / 2 + f.xT) / W; m.position.x = (f.xT - W / 2) / 2; }
   g.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+  bakeStatic(g);
   g.visible = false;
   f.group.add(g);
   return g;
@@ -438,6 +439,12 @@ function poseOf(ag) {
 const hurry = (ag) => app.mode === "live" && ag.data.status !== "idle";
 const speedMul = () => app.mode === "replay" ? Math.min(3.2, Math.max(1.2, app.replay.speed / 3)) : 1;
 
+// Screens with the same picture on the same floor share one material.
+function screenMat(scope, activity) {
+  const map = screenTex(activity), own = scope.screens ||= new Map();
+  if (!own.has(map)) own.set(map, scope.own(new THREE.MeshBasicMaterial({ map, toneMapped: false })));
+  return own.get(map);
+}
 // screens + QA boards
 function refreshVisuals() {
   const O = app.office;
@@ -461,11 +468,7 @@ function refreshVisuals() {
   for (const m of allMonitors) {
     if (!m.offMat) m.offMat = m.screen.material;
     const lit = on.has(m);
-    if (lit && !m.onMat) {
-      m.onMat = new THREE.MeshBasicMaterial({ map: screenTex("coding"), toneMapped: false, transparent: false });
-      m.scope?.own(m.onMat);
-    }
-    if (lit) m.onMat.map = screenTex(on.get(m));
+    if (lit) m.onMat = screenMat(m.scope, on.get(m));
     m.screen.material = lit ? m.onMat : m.offMat;
     m.lit = lit;
   }
@@ -1203,20 +1206,39 @@ function tick(now) {
     controls.update();
   }
   if (Math.abs(camera.fov - fovTarget) > 0.05) { camera.fov = damp(camera.fov, fovTarget, 4, dt); camera.updateProjectionMatrix(); }
+  watchView(now);
   if (!app.manual) keepSmooth(now);
   if (frameNr++ % (smooth.scale < 0.7 ? 12 : 3) === 0 || app.manual) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
   layoutLabels();
-  if (!app.manual) requestAnimationFrame(tick);
+}
+// Full speed while someone operates the picture, while the camera moves and during the presentation. Otherwise at most
+// 30 frames per second: the office stays alive with about half the work.
+const CALM_MS = 1000 / 30, pace = { busyUntil: 0, calm: false, x: 0, y: 0, z: 0, qx: 0, qy: 0, fov: 0 };
+const stayBusy = (ms = 1500) => { pace.busyUntil = Math.max(pace.busyUntil, performance.now() + ms); };
+for (const type of ["pointerdown", "pointermove", "wheel", "keydown", "keyup", "touchmove", "resize"]) window.addEventListener(type, () => stayBusy(), { capture: true, passive: true });
+function watchView(now) {
+  const p = camera.position, q = camera.quaternion;
+  if (Math.abs(p.x - pace.x) + Math.abs(p.y - pace.y) + Math.abs(p.z - pace.z) + Math.abs(q.x - pace.qx) + Math.abs(q.y - pace.qy) + Math.abs(camera.fov - pace.fov) > 1e-3) pace.busyUntil = Math.max(pace.busyUntil, now + 300);
+  Object.assign(pace, { x: p.x, y: p.y, z: p.z, qx: q.x, qy: q.y, fov: camera.fov });
+}
+function loop(now) {
+  if (app.manual) return;
+  requestAnimationFrame(loop);
+  const calm = !(now < pace.busyUntil || app.tour || camTween || zoomTarget != null || walk.keys.size || walk.goal);
+  if (calm !== pace.calm) { pace.calm = calm; smooth.t = now; smooth.n = 0; }
+  if (calm && now - app.lastFrame < CALM_MS - 3) return;   // 3 ms of slack: screens do not tick exactly on time
+  tick(now);
 }
 // If the computer cannot keep up (more than 30 ms per frame on average), draw a little less sharp; with room to spare, sharper again.
+// At the calm pace 33 ms per frame is normal, so only frames that come clearly too late count there.
 const smooth = { t: 0, n: 0, scale: 1, good: 0 };
 function keepSmooth(now) {
   if (document.hidden || now - smooth.t > 4000) { smooth.t = now; smooth.n = 0; return; }
   if (++smooth.n < 60 && now - smooth.t < 2000) return;
   const ms = (now - smooth.t) / smooth.n, old = smooth.scale;
-  smooth.t = now; smooth.n = 0; smooth.good = ms < 18 ? smooth.good + 1 : 0;
-  if (ms > 30) smooth.scale = Math.max(0.55, old * 0.85); else if (smooth.good >= 20 && old < 1) { smooth.scale = Math.min(1, old / 0.85); smooth.good = 0; }
+  smooth.t = now; smooth.n = 0; smooth.good = ms < (pace.calm ? CALM_MS + 2 : 18) ? smooth.good + 1 : 0;
+  if (ms > (pace.calm ? 45 : 30)) smooth.scale = Math.max(0.55, old * 0.85); else if (smooth.good >= 20 && old < 1) { smooth.scale = Math.min(1, old / 0.85); smooth.good = 0; }
   if (smooth.scale !== old) { renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1) * smooth.scale); resize(); }
 }
 let screenT = 0, eqT = 0, frameNr = 0;
@@ -1868,7 +1890,7 @@ Object.defineProperty(app, "busy", { get: () => !!camTween });
 { let open = "1"; try { open = localStorage.getItem("office.list") ?? "1"; } catch { /* private window */ } setBoard(open === "1"); }
 app.tick = tick; app.renderer = renderer; app.sky = sky; app.flyGarden = flyGarden; app.setTour = setTour;
 updateFloorUI();
-requestAnimationFrame(tick);
+requestAnimationFrame(loop);
 (async () => {
   await connectLive();
   frameView("reset");

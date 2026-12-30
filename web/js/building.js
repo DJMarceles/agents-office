@@ -190,7 +190,7 @@ function qaBoard(g, S, x, z, ry, accent) {
   const lamps = {};
   [["red", "#EF4444", -0.11], ["amber", "#F59E0B", 0], ["green", "#10B981", 0.11]].forEach(([k, col, lx]) => {
     const off = S.get("#3B4556", { rough: 0.3 });
-    const on = S.dim ? off : S.own(new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 2.2, roughness: 0.3 }));
+    const on = S.dim ? off : S.get(col, { emissive: col, ei: 2.2, rough: 0.3 });
     const m = sphere(b, 0.045, off, lx, 1.92, 0.07, { ws: 12, hs: 10, cast: false }); m.userData.dyn = true;
     const halo = glowSprite(col, 0.9, 0); halo.position.set(lx, 1.92, 0.14); b.add(halo);
     lamps[k] = { mesh: m, on, off, halo };
@@ -252,7 +252,7 @@ export function stool(g, S, x, z, seat = C.accent) {
 function lamp(g, S, x, y, z, color = "#FDE68A") {
   cyl(g, 0.006, 0.006, 0.9, S.get("#334155"), x, y - 0.9, z, { seg: 6, cast: false });
   const sh = mesh(g, cylGeo(0.06, 0.16, 0.16, 16), S.get("#1E293B", { rough: 0.4 }), x, y - 0.98, z, { cast: false });
-  const bulb = sphere(g, 0.06, S.dim ? S.get("#64748B") : S.own(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.6 })), x, y - 1.07, z, { cast: false });
+  const bulb = sphere(g, 0.06, S.dim ? S.get("#64748B") : S.get(color, { emissive: color, ei: 1.6, rough: 1 }), x, y - 1.07, z, { cast: false });
   return [sh, bulb];
 }
 
@@ -758,7 +758,7 @@ export function parasol(g, S, x, z, col) {
   sphere(p, 0.05, S.get("#E2E8F0"), 0, 2.64, 0);
 }
 function stringLights(g, S, xa, xb, y) {
-  const bulbM = S.dim ? S.get("#94A3B8") : S.own(new THREE.MeshStandardMaterial({ color: "#FDE68A", emissive: "#FDE68A", emissiveIntensity: 1.8 }));
+  const bulbM = S.dim ? S.get("#94A3B8") : S.get("#FDE68A", { emissive: "#FDE68A", ei: 1.8, rough: 1 });
   for (const z of [-3.0, 0.5, 4.0]) {
     const n = 16;
     for (let i = 0; i <= n; i++) {
@@ -851,7 +851,7 @@ function outdoors(g, S) {
 }
 function lampPost(g, S, x, z) {
   cyl(g, 0.06, 0.08, 3.2, S.get("#334155", { metal: 0.4 }), x, -0.3, z, { seg: 10 });
-  sphere(g, 0.2, S.dim ? S.get("#94A3B8") : S.own(new THREE.MeshStandardMaterial({ color: "#FEF3C7", emissive: "#FDE68A", emissiveIntensity: 1.4 })), x, 3.05, z, { cast: false });
+  sphere(g, 0.2, S.dim ? S.get("#94A3B8") : S.get("#FEF3C7", { emissive: "#FDE68A", ei: 1.4, rough: 1 }), x, 3.05, z, { cast: false });
 }
 
 function canopy(g, S) {
@@ -860,7 +860,7 @@ function canopy(g, S) {
   rbox(g, 5.84, 0.18, 0.06, S.get(C.accent), cx, 3.0, cz + 1.6, { r: 0.02 });
   for (const sx of [-2.6, 2.6]) rbox(g, 0.14, 2.95, 0.14, S.get("#334155", { metal: 0.5, rough: 0.35 }), cx + sx, 0, cz + 1.35, { r: 0.05 });
   signPlane(g, S, logoTex(1024, 220, { bg: null }), 3.0, 0.64, cx, 3.62, cz + 1.0);
-  for (let i = 0; i < 4; i++) { const b = sphere(g, 0.07, S.own(new THREE.MeshStandardMaterial({ color: "#FEF3C7", emissive: "#FDE68A", emissiveIntensity: 2 })), cx - 1.8 + i * 1.2, 2.92, cz + 0.2, { cast: false }); b.scale.y = 0.5; }
+  for (let i = 0; i < 4; i++) { const b = sphere(g, 0.07, S.get("#FEF3C7", { emissive: "#FDE68A", ei: 2, rough: 1 }), cx - 1.8 + i * 1.2, 2.92, cz + 0.2, { cast: false }); b.scale.y = 0.5; }
   // glass sliding doors
   const dm = S.get("#CBEAF8", { opacity: 0.3, rough: 0.04 });
   for (const dx of [-0.62, 0.62]) { const p = new THREE.Mesh(planeGeo(1.2, 2.5), dm); p.position.set(cx + dx * 1.6, 1.25, D / 2 + 0.04); g.add(p); }
