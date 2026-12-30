@@ -2,6 +2,9 @@
 import * as THREE from "three";
 import { ACCENT } from "./i18n.js";
 
+// size of a floor: width, depth, floor to floor, thickness of the slab, height of the walls
+export const W = 30, D = 14, FH = 3.6, SLAB = 0.3, WALL_H = FH - SLAB;
+
 export const C = {
   slate900: "#0F172A", slate800: "#1E293B", slate700: "#334155", slate600: "#475569", slate500: "#64748B",
   slate400: "#94A3B8", slate300: "#CBD5E1", slate200: "#E2E8F0", slate100: "#F1F5F9", slate50: "#F8FAFC",
@@ -35,6 +38,8 @@ export class MatScope {
     const c = new THREE.Color(hex); const hsl = {}; c.getHSL(hsl);
     return new THREE.Color().setHSL(hsl.h, hsl.s * 0.18, 0.28 + hsl.l * 0.42);
   }
+  // room light after sunset (see lightplan.js): materials of this scope read the map of their floor
+  add(m) { if (m.isMeshStandardMaterial) this.plan?.light(m); this.list.push(m); return m; }
   get(hex, o = {}) {
     const key = hex + JSON.stringify(o) + this.dim;
     let m = this.cache.get(key);
@@ -48,13 +53,13 @@ export class MatScope {
       : o.physical ? new THREE.MeshPhysicalMaterial({ ...p, clearcoat: o.clearcoat ?? 0.6, clearcoatRoughness: 0.25 })
         : new THREE.MeshStandardMaterial(p);
     m.userData.baseOpacity = m.opacity; m.userData.baseTransparent = m.transparent; m.userData.baseDepthWrite = m.depthWrite;
-    this.cache.set(key, m); this.list.push(m);
+    this.cache.set(key, m); this.add(m);
     if (m.type === "MeshStandardMaterial" && !m.transparent && !o.emissive && !o.map && !o.side) PLAIN.set(m, this);
     return m;
   }
   // one material for all plain colours of this scope, for merged geometry
   get plain() { if (!this._plain) PLAIN.set(this._plain = this.own(vertexMaterial()), this); return this._plain; }
-  own(m) { m.userData.baseOpacity = m.opacity; m.userData.baseTransparent = m.transparent; m.userData.baseDepthWrite = m.depthWrite; this.list.push(m); return m; }
+  own(m) { m.userData.baseOpacity = m.opacity; m.userData.baseTransparent = m.transparent; m.userData.baseDepthWrite = m.depthWrite; return this.add(m); }
   setVis(v) {
     if (Math.abs(v - this.vis) < 1e-4) return;
     this.vis = v;

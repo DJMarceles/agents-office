@@ -1,7 +1,8 @@
 // Agents Office · The headquarters as a 3D model (Three.js). Company name, logo and colour come from the settings.
 // Local coordinates per floor: x = width (left→right), z = depth (back → front = +z), y = up.
 import * as THREE from "three";
-import { C, MatScope, hash, rbox, box, cyl, sphere, mesh, rboxGeo, planeGeo, cylGeo, sphereGeo, canvasTex, roundRect, fitText, FONT, glowSprite, bakeStatic } from "./kit.js";
+import { LightPlan } from "./lightplan.js";
+import { W, D, FH, SLAB, WALL_H, C, MatScope, hash, rbox, box, cyl, sphere, mesh, rboxGeo, planeGeo, cylGeo, sphereGeo, canvasTex, roundRect, fitText, FONT, glowSprite, bakeStatic } from "./kit.js";
 import { tube } from "./shapes.js";
 import { buildCars } from "./cars.js";
 import { hedge, plant, shrubs, tallPlant, tree } from "./greenery.js";
@@ -11,7 +12,8 @@ import { buildConnect, STAIR } from "./connect.js";
 import { studioGear, studioDesk } from "./studio.js";
 import { ACCENT, UI, t, tn } from "./i18n.js";
 
-export const W = 30, D = 14, FH = 3.6, SLAB = 0.3, WALL_H = FH - SLAB, SILL = 0.95, CORR_Z = 1.5, WT = 0.24;
+export { W, D, FH, SLAB, WALL_H };
+export const SILL = 0.95, CORR_Z = 1.5, WT = 0.24;
 export const ROOM_ACCENTS = ["#F97316", "#0EA5E9", "#8B5CF6", "#10B981", "#EC4899", "#14B8A6", "#F59E0B", "#6366F1"];
 export const floorName = (i) => i === 0 ? t("Ground floor") : i === 1 ? t("1st floor") : i === 2 ? t("2nd floor") : i === 3 ? t("3rd floor") : t("{n}th floor", { n: i });
 const BOT_HUES = ["#14B8A6", "#8B5CF6", "#0EA5E9", "#F43F5E", "#6366F1", "#84CC16", "#06B6D4", "#A855F7", "#22C55E", "#3B82F6"];
@@ -888,14 +890,14 @@ export function floorPlan(offices, studios) {
 export function buildOffice({ rooms, studios = [], bots, minDesks = 1, dimBots = false, warTex, leaveTex }) {
   const root = new THREE.Group();
   const scopes = [];
-  const mk = (name) => { const s = new MatScope(name); s.dimScope = new MatScope(name + "-dim", { dim: true }); scopes.push(s, s.dimScope); return s; };
+  const mk = (name, plan = null) => { const s = new MatScope(name); s.dimScope = new MatScope(name + "-dim", { dim: true }); s.plan = s.dimScope.plan = plan; scopes.push(s, s.dimScope); return s; };
   const SG = mk("grounds");
   const outside = new THREE.Group(); root.add(outside);
   grounds(outside, SG); bakeStatic(outside);
   const floors = [];
   const allRooms = [];
   floorPlan(rooms, studios).forEach((F, i) => {
-    const S = mk("floor" + i);
+    const plan = new LightPlan(), S = mk("floor" + i, plan);
     const g = new THREE.Group(); g.name = floorName(i);
     const content = new THREE.Group(); g.add(content);
     const agents = new THREE.Group(); g.add(agents);
@@ -923,7 +925,7 @@ export function buildOffice({ rooms, studios = [], bots, minDesks = 1, dimBots =
     glassLift(content, S, colliders);
     liftCore(content, S, colliders, i);
     floors.push({
-      index: i, key: F.key, name: floorName(i), kind: F.kind, studio: !!F.studio, xT, group: g, content, agents, scope: S, walls, colliders, out,
+      index: i, key: F.key, name: floorName(i), kind: F.kind, studio: !!F.studio, xT, group: g, content, agents, scope: S, plan, walls, colliders, out,
       start: i === 0 ? { x: -9.8, z: 5.6, yaw: 0 } : { x: -8.2, z: 5.9, yaw: -0.35 },
       cur: { y: i * FH, z: 0, vis: 1, lift: 0 },
     });
@@ -957,6 +959,7 @@ export function buildOffice({ rooms, studios = [], bots, minDesks = 1, dimBots =
     dispose() {
       root.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); if (o.material?.map && !o.material.map.userData?.shared) { /* textures per build */ } });
       for (const s of scopes) s.dispose();
+      for (const f of floors) f.plan.dispose();
     },
   };
 }

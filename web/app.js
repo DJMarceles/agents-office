@@ -10,7 +10,8 @@ import { LOCALE, TZ, UI, esc, t as tt, tn, translatePage } from "./js/i18n.js";
 import { createLeave } from "./js/leave.js";
 import { createOverview, nameField, spaceField, projectChange } from "./js/overview.js";
 import { mask, WORDS } from "./js/mask.js";
-import { listData, listHtml } from "./js/list.js";
+import { lampPower } from "./js/lightplan.js";
+import { listAgents, listData, listHtml } from "./js/list.js";
 import { createTour, tourShots, fullShot, shotDist } from "./js/tour.js";
 import { createSky } from "./js/sky.js";
 import { createCharacter } from "./js/characters.js";
@@ -80,17 +81,6 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 400);
 camera.position.set(30, 40, 60);
 
-// soft environment reflections (home-made studio, no external files)
-{
-  const pm = new THREE.PMREMGenerator(renderer);
-  const env = new THREE.Scene();
-  const sky = canvasTex(64, 256, (ctx) => { const g = ctx.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, "#8FB6E0"); g.addColorStop(0.42, "#E6EEF5"); g.addColorStop(0.5, "#F3EDE2"); g.addColorStop(0.56, "#8C857A"); g.addColorStop(1, "#4A463F"); ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 256); });
-  env.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide })));
-  const panel = new THREE.Mesh(new THREE.PlaneGeometry(30, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  panel.position.set(-20, 30, 20); panel.lookAt(0, 0, 0); env.add(panel);
-  scene.environment = pm.fromScene(env, 0.04).texture;
-  scene.environmentIntensity = 0.45;
-}
 const hemi = new THREE.HemisphereLight("#EAF2FF", "#F3E2CC", 1.35);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight("#FFF1DE", 2.6);
@@ -218,9 +208,8 @@ function refreshRoomData(rooms) {
 }
 
 // ceiling with light panels: only visible while walking on the active floor
-const ceilingMat = new THREE.MeshStandardMaterial({ color: "#F7F2EA", roughness: 0.9, side: THREE.DoubleSide }), panelMat = new THREE.MeshBasicMaterial({ color: "#FFF8E7" });
 function makeCeiling(f) {
-  const g = new THREE.Group();
+  const g = new THREE.Group(), ceilingMat = f.plan.light(new THREE.MeshStandardMaterial({ color: "#F7F2EA", roughness: 0.9, side: THREE.DoubleSide })), panelMat = f.plan.light(new THREE.MeshBasicMaterial({ color: "#FFF8E7" }));
   const m = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.3, D - 0.3), ceilingMat);
   m.rotation.x = Math.PI / 2; m.position.y = WALL_H - 0.02;
   g.add(m);
@@ -481,6 +470,21 @@ function refreshVisuals() {
   }
   for (const ag of app.agents.values()) renderPill(ag);
   updateWarScreen();
+  paintRoomLight();
+}
+// Room light in the evening: the same agents and status as the list on the right, at the desk where each one belongs.
+function paintRoomLight() {
+  const O = app.office, all = app.mode === "live" && app.live ? listAgents(app.live) : [...app.agents.values()].map((ag) => ag.data);
+  const zone = (r, mine) => {
+    const busy = mine.filter((a) => a.status === "active" || a.status === "waiting");
+    const spots = busy.map((a) => ({ s: app.agents.get(a.id)?.spot, wait: a.status === "waiting" })).filter((x) => x.s).map((x) => ({ x: +x.s.x.toFixed(2), z: +x.s.z.toFixed(2), wait: x.wait }));
+    return { ...r, work: busy.some((a) => a.status === "active"), wait: busy.some((a) => a.status === "waiting"), spots };
+  };
+  O.floors.forEach((f, i) => {
+    const zones = O.rooms.filter((R) => R.floor === i && R.room && !R.room._dim).map((R) => zone({ x0: R.x0, x1: R.x1, z0: R.z0, z1: R.z1 }, all.filter((a) => a.kind !== "bot" && a.project === R.room.id)));
+    if (i === 0) zones.push(zone({ x0: 0, x1: W / 2, z0: -D / 2, z1: D / 2 }, all.filter((a) => a.kind === "bot")));
+    f.plan.paint(zones);
+  });
 }
 // Living screens: the picture matches the kind of activity, not the real content (which is never shown).
 const SCREENS = {};
@@ -773,7 +777,7 @@ function animateFloors(dt) {
     if (Math.abs(c.vis - t.vis) < 0.002) c.vis = t.vis;
     f.group.position.set(0, c.y, c.z);
     f.group.visible = c.vis > 0.01;
-    f.scope.setVis(c.vis); f.scope.dimScope.setVis(c.vis);
+    f.plan.update(dt, c); f.scope.setVis(c.vis); f.scope.dimScope.setVis(c.vis);
     f.agents.visible = c.vis > 0.55;
     if (f.ceiling) f.ceiling.visible = app.view.cam === "walk" && walk.floor === i && walk.ready;
   });
@@ -1266,7 +1270,7 @@ function ambient(t, dt) {
     R.edgeM.color.set(act ? "#34D399" : wait ? "#F59E0B" : R.accent);
     R.edgeM.opacity = vis * R.glow * (0.72 + Math.sin(t * 2.6 + R.i) * 0.28);
     if (R.studio) { R.studio.update(!!act, dt); if (act) music = true; }
-    R.halo.material.opacity = vis * R.glow * (0.14 + sky.dark() * 0.16);
+    R.halo.material.opacity = vis * R.glow * 0.14 * (1 - lampPower.value);   // in the evening only the room light has a colour
   }
   if (music && t - eqT > 0.08) { eqT = t; tickEq(t); }
   for (const m of [...O.rooms.flatMap((r) => r.desks.map((d) => d.monitor)), ...(O.ground?.slots || []).map((s) => s.monitor), ...(O.ground?.dirSlot?.monitors || [])]) {
