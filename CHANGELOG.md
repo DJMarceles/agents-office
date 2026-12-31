@@ -9,9 +9,14 @@
 
 **Changed**
 
+- The overview is calmer. An agent that waits for you is always written out in full, a room shows its name and how many agents work there. Everything else appears when you point at a room, an agent, a row of the list or a floor button, when you select something or when you zoom in.
 - The office draws at most 30 frames per second while nobody operates the picture. A mouse, a key, a moving camera or the presentation brings full speed back at once.
 - Everything of a floor that stands still and has a plain colour is now drawn together. The overview needs about half as many draw calls and looks the same.
 - Glows that are off are no longer drawn, and lamps, ceilings and screens with the same look share their material.
+
+**Fixed**
+
+- "Walk inside" shows only the labels of the floor you are on. Before, labels of agents on other floors floated through the ceiling and the floor.
 
 ## 0.14.1
 

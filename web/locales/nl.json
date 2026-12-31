@@ -88,7 +88,7 @@
  "Claude hours from before {date} are incomplete: Claude Code deletes old logs itself. From now on the office keeps them.": "Claude-uren van vóór {date} zijn niet volledig: Claude Code gooit oude logboeken zelf weg. Vanaf nu bewaart het kantoor ze.",
  "Claude opens a new session in this project.": "Claude opent een nieuwe sessie in dit project.",
  "Click an agent and it lights up in the office.": "Klik op een agent en hij licht op in het kantoor.",
- "Click an agent, room or label for the real evidence · drag to rotate · right-drag to pan · scroll to zoom": "Klik op een agent, kamer of pill voor het echte bewijs · sleep om te draaien · rechts-slepen om te schuiven · scroll om te zoomen",
+ "Point at a room to see who is there · click an agent, room or label for the real evidence · drag to rotate · right-drag to pan · scroll to zoom": "Wijs een kamer aan om te zien wie er is · klik op een agent, kamer of label voor het echte bewijs · sleep om te draaien · rechts-slepen om te schuiven · scroll om te zoomen",
  "Client": "Opdrachtgever",
  "Close": "Sluiten",
  "Cloud agents only report the project, the session number and the kind of work, no files or commands.": "Cloud-agents melden alleen het project, het sessienummer en het soort werk, geen bestanden of commando's.",
