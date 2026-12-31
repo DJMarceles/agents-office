@@ -6,6 +6,8 @@
 
 - After sunset the light in a room says what happens there: warm where an agent works, amber around an agent that waits for you, dim when nobody works. It uses the same status as the list on the right and is in the legend.
 - Morning, day, evening and night each have a light of their own. Outside gets darker at night, and glass no longer reflects a daylight sky in the evening.
+- Furniture and walls stand on the floor: a soft contact shadow, worked out once when a floor is built. It costs no extra draw calls.
+- Wood, carpet, stone, metal and glass differ in gloss and relief. Glass mirrors a little more when you look along it.
 
 **Changed**
 

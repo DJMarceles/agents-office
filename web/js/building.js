@@ -80,6 +80,8 @@ export function textures() {
     ctx.stroke();
     ctx.fillStyle = "rgba(45,212,191,.25)"; for (let i = 0; i < 8; i++) ctx.fillRect(16 + i * 29, 130 - (i * 13 % 40), 18, 30 + (i * 13 % 40));
   });
+  // how each floor feels: roughness, how much darker spots (gaps, grain, joints) are duller, and how deep the relief is
+  for (const [tex, rough, dull, relief] of [[planks, 0.56, 0.9, 1.2], [deck, 0.68, 0.8, 1.6], [tiles, 0.36, 1.2, 0.8], [carpet, 1, 0, 2.4]]) tex.userData.feel = { rough, dull, relief };
   TEX = { planks, tiles, carpet, deck, lawn, paving, asphalt, code, botScreen };
   return TEX;
 }
@@ -372,7 +374,16 @@ function logoTex(w = 1024, h = 300, { bg = C.accent, fg = "#FFFFFF", sub = null 
 export function floorSurface(g, S, x0, x1, z0, z1, tex, color = "#FFFFFF", rep = 3, y = 0.004) {
   const w = x1 - x0, d = z1 - z0;
   const t = texRepeat(tex, w / rep, d / rep);
-  const m = new THREE.Mesh(planeGeo(w, d), S.own(new THREE.MeshStandardMaterial({ map: t, color: S.tone(color), roughness: tex.userData.rough ?? 0.72 })));
+  const feel = tex.userData.feel, mat = new THREE.MeshStandardMaterial({ map: t, color: S.tone(color), roughness: feel?.rough ?? 0.72 });
+  if (feel) {
+    mat.bumpMap = t; mat.bumpScale = feel.relief;
+    if (feel.dull) {
+      const line = `float roughnessFactor = clamp(roughness + (0.45 - sampledDiffuseColor.g) * ${feel.dull.toFixed(2)}, 0.2, 1.0);`;
+      mat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace("#include <roughnessmap_fragment>", line); };
+      mat.customProgramCacheKey = () => "floor" + feel.dull;
+    }
+  }
+  const m = new THREE.Mesh(planeGeo(w, d), S.own(mat));
   m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); m.receiveShadow = true;
   g.add(m);
   return m;
@@ -944,6 +955,7 @@ export function buildOffice({ rooms, studios = [], bots, minDesks = 1, dimBots =
   root.add(roofG);
   const pickables = [];
   for (const f of floors) {
+    f.plan.contact(f.content);
     f.content.traverse((o) => { if (o.userData.pick) { o.userData.dyn = true; o.userData.floor = f.index; pickables.push(o); } });
     // merge everything that stands still per material: that saves most of the work when there are many floors
     for (const w of Object.values(f.walls)) { bakeStatic(w.upper); w.upper.userData.dyn = true; }

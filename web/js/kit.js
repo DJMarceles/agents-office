@@ -44,7 +44,7 @@ export class MatScope {
     const key = hex + JSON.stringify(o) + this.dim;
     let m = this.cache.get(key);
     if (m) return m;
-    const p = { color: this.tone(hex), roughness: o.rough ?? 0.62, metalness: o.metal ?? 0 };
+    const p = { color: this.tone(hex), roughness: o.rough ?? 0.62, metalness: o.metal >= 0.4 ? 0.4 + 0.6 * o.metal : o.metal ?? 0 };   // real metal: tinted reflections, hardly any colour of its own
     if (o.emissive) { p.emissive = this.dim ? new THREE.Color("#000") : new THREE.Color(o.emissive); p.emissiveIntensity = o.ei ?? 1; }
     if (o.map) p.map = o.map;
     if (o.opacity != null && o.opacity < 1) { p.transparent = true; p.opacity = o.opacity; p.depthWrite = false; }
