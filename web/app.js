@@ -471,6 +471,7 @@ function refreshVisuals() {
   for (const ag of app.agents.values()) renderPill(ag);
   updateWarScreen();
   paintRoomLight();
+  if (app.mode === "replay") for (const L of roomLabels) if (L.R) paintRoomLabel(L);
 }
 // Room light in the evening: the same agents and status as the list on the right, at the desk where each one belongs.
 function paintRoomLight() {
@@ -571,7 +572,7 @@ function makePill(ag) {
   el.addEventListener("click", (e) => { e.stopPropagation(); openAgent(ag.id, true); });
   el.addEventListener("pointerdown", (e) => e.stopPropagation());
   labelsEl.appendChild(el);
-  ag.pill = el;
+  el._ag = ag; ag.pill = el;
   renderPill(ag);
 }
 function renderPill(ag) {
@@ -619,8 +620,8 @@ function buildRoomLabels() {
     if (onClick) { el.classList.add("click"); el.addEventListener("click", (e) => { e.stopPropagation(); onClick(); }); el.addEventListener("pointerdown", (e) => e.stopPropagation()); }
     labelsEl.prepend(el);
     // in the full overview only what counts: projects, floors and the garden
-    const L = { el, floor, pos, w: 0, h: 0, R, indoor: cls === "zone" && !OUTSIDE.includes(key), minor: R ? !R.room : cls === "zone" && ![...OUTSIDE, "coffee", "terrace"].includes(key) && !(key === "bots" && app.live?.bots?.length) };
-    roomLabels.push(L);
+    const L = { el, floor, pos, key, w: 0, h: 0, R, indoor: cls === "zone" && !OUTSIDE.includes(key), minor: R ? !R.room : cls === "zone" && ![...OUTSIDE, "coffee", "terrace"].includes(key) && !(key === "bots" && app.live?.bots?.length) };
+    roomLabels.push(L); el._label = L;
     if (R) paintRoomLabel(L);
   };
   for (const R of O.rooms) {
@@ -642,7 +643,9 @@ function paintRoomLabel(L) {
   if (!r) return;
   const live = app.mode === "live" && !r._dim;
   const git = [r.branch ? `⎇ ${trunc(r.branch, 20)}` : null, r.dirty ? tt("{n} changed", { n: r.dirty }) : null].filter(Boolean).join(" · ");
-  const n = live ? r.active || 0 : 0, wt = live ? r.waiting || 0 : 0;
+  // in a recording the numbers come from the figures themselves
+  const played = (status) => app.mode === "replay" ? [...app.agents.values()].filter((ag) => ag.data.project === r.id && ag.data.status === status).length : 0;
+  const n = live ? r.active || 0 : played("active"), wt = live ? r.waiting || 0 : played("waiting");
   const state = [n ? `<em class="on">${count(n, tt("{n} at work"))}</em>` : null, wt ? `<em class="wait">${count(wt, tn(wt, "{n} waiting for you", "{n} waiting for you", { n: "{n}" }))}</em>` : null].filter(Boolean).join("");
   const sub = r._dim ? tt("not in this recording") : r.studio ? [tt("Music studio"), git].filter(Boolean).join(" · ") : git || (live && r.cloud_only ? tt("in the cloud") : "") || (live && !n && !wt && r.last_activity ? tt("quiet · {time}", { time: ago(r.last_activity) }) : "");
   const html = `<i style="background:${r._dim ? "#64748B" : L.R.accent}"></i><div><b>${esc(trunc(r.name, 22))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>${state}${live && r.overflow ? `<em class="on">+${r.overflow}</em>` : ""}`;
@@ -660,6 +663,14 @@ function project(worldPos) {
   return { x: (_v.x + 1) / 2 * w, y: (1 - _v.y) / 2 * h, ok: _v.z < 1 && _v.z > -1 && Math.abs(_v.x) < 1.15 && Math.abs(_v.y) < 1.15 };
 }
 
+// The overview stays calm: who waits for you is always written out, a room shows its name and numbers. The rest comes
+// when you point at it (in the building, on a label, in the list or on a floor button), select it or zoom in.
+const point = { agent: null, room: null, floor: null, zone: null, label: null, x: null, y: null };
+const pointAt = (p) => Object.assign(point, { agent: null, room: null, floor: null, zone: null, label: null, x: null, y: null }, p);
+const roomOf = (ag) => ag.brk || ag.data.kind === "bot" ? null : ag.data.project ?? null;
+const pointAgent = (ag) => ag ? { agent: ag.id, room: roomOf(ag), floor: ag.floor } : {};
+const LEGIBLE = 24;   // pixels per metre from which a figure, and so its label, is worth reading
+let homeDist = Infinity;   // how far the camera is from the building in the overview
 const over = (q, x, y, L, gap = 0) => Math.abs(q.x - (x + L.w / 2)) < (q.w + L.w) / 2 + gap && Math.abs(q.y - (y + L.h / 2)) < (q.h + L.h) / 2 + gap;
 function layoutLabels(snap = false) {
   const O = app.office;
@@ -672,16 +683,32 @@ function layoutLabels(snap = false) {
     const r = el.getBoundingClientRect(), sr = stage.getBoundingClientRect();
     return { x: r.left - sr.left + r.width / 2, y: r.top - sr.top + r.height / 2, w: r.width + 8, h: r.height + 8 };
   });
-  // floor names first, because they only make sense next to their own floor; then the rooms, then the pills around them
-  const isFloor = (L) => L.el.classList.contains("floor");
-  for (const L of [...roomLabels.filter(isFloor), ...roomLabels.filter((L) => !isFloor(L))]) {
+  const eye = camera.position, reach = Math.min(homeDist * 0.6, h / (2 * Math.tan(camera.fov * Math.PI / 360)) / LEGIBLE);
+  const near = (o, at) => (o.near = at.distanceTo(eye) < reach * (o.near ? 1.08 : 1));   // a little slack, so nothing flickers on the edge
+  // What you point at keeps its place and the others make room. Then who waits for you, then the rooms, then the rest.
+  const isFloor = (L) => L.el.classList.contains("floor"), isPointed = (L) => compact && point.label === L && L.off;
+  const layRoom = (L) => {
     const f = O.floors[L.floor], isFloorLbl = isFloor(L);
-    const show = f.cur.vis > 0.6 && !walk && (app.view.floor === "all" || app.view.floor === L.floor) && !(isFloorLbl && app.view.floor !== "all") && !(isFloorLbl && app.view.roof) && !(app.view.floor === "all" && L.minor) && !(L.indoor && app.view.roof);
+    let show = f.cur.vis > 0.6 && !walk && (app.view.floor === "all" || app.view.floor === L.floor) && !(isFloorLbl && app.view.floor !== "all") && !(isFloorLbl && app.view.roof) && !(app.view.floor === "all" && L.minor) && !(L.indoor && app.view.roof);
     const p = show ? project(f.group.localToWorld(_tmp.copy(L.pos))) : null;
-    if (!p || !p.ok) { L.el.style.display = "none"; continue; }
+    if (show && compact) {
+      const close = near(L, _tmp);
+      if (L.R) {
+        const open = close || point.label === L || (L.R.room && (point.room === L.R.room.id || app.selectedRoom === L.R.room.id));
+        if (L.open !== open) { L.open = open; L.el.classList.toggle("open", open); L.w = 0; }
+      } else show = close || point.label === L || (isFloorLbl ? point.floor === L.floor : point.zone === L.key) || (point.x != null && Math.hypot(p.x - point.x, p.y - point.y) < 80);
+    }
+    if (!show || !p.ok) { L.el.style.display = "none"; return; }
     L.el.style.display = "";
     if (!L.w) { L.w = L.el.offsetWidth; L.h = L.el.offsetHeight; }
-    let x = isFloorLbl ? p.x - 8 : p.x - L.w / 2, y = p.y - L.h / 2;
+    const x0 = isFloorLbl ? p.x - 8 : p.x - L.w / 2;
+    let x = x0, y = p.y - L.h / 2;
+    if (isPointed(L)) {
+      x += L.off.x; y += L.off.y;
+      L.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      placed.push({ x: x + L.w / 2, y: y + L.h / 2, w: L.w, h: L.h, fixed: true });
+      return;
+    }
     const stack = (dir = -1) => {
       for (let g = 0; g < 6; g++) {
         const hit = placed.find((q) => over(q, x, y, L, 3));
@@ -695,22 +722,26 @@ function layoutLabels(snap = false) {
       const left = x + L.w / 2 < (bx0 + bx1) / 2, beside = left ? bx0 - L.w - 8 : bx1 + 8, y0 = p.y - L.h / 2;
       const edge = left ? Math.max(8, ...panels.filter((q) => q.x < w / 2 && Math.abs(q.y - p.y) < (q.h + L.h) / 2).map((q) => q.x + q.w / 2 + 4)) : beside;
       const fits = [[beside, -1], [edge, -1], [edge, 1]].some(([nx, dir]) => { x = nx; y = y0; stack(dir); return Math.abs(y - y0) < (isFloorLbl ? 40 : 70) && ![...board, ...panels, ...placed].some((q) => over(q, x, y, L)); });
-      if (!fits) { L.el.style.display = "none"; continue; }      // too crowded, or too far from its own floor: the floor buttons name it as well
+      if (!fits) { L.el.style.display = "none"; return; }      // too crowded, or too far from its own floor: the floor buttons name it as well
     }
     L.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    L.off = { x: x - x0, y: y - (p.y - L.h / 2) };
     placed.push({ x: x + L.w / 2, y: y + L.h / 2, w: L.w, h: L.h, fixed: true });
-  }
-  const camPos = camera.position;
+  };
   const list = [];
   for (const ag of app.agents.values()) {
     const f = O.floors[ag.floor];
     const root = ag.ch.root;
     let show = root.visible && (root.parent === O.connect.riders ? O.connect.riders.visible : f.cur.vis > 0.6);
+    if (walk && ag.floor !== app.walk.floor) show = false;   // walking: only who is on this floor, not who is behind the ceiling
     if (!walk && app.view.floor !== "all" && ag.floor !== app.view.floor && ag.id !== app.selected) show = false;   // looking at one floor: only who is there
-    if (show && walk && ag.brk) { root.getWorldPosition(_tmp); show = _tmp.distanceTo(camPos) < 18; }
+    const wait = ag.data.status === "waiting", mine = roomOf(ag);
+    const asked = ag.id === app.selected || ag.id === point.agent || (mine != null && (mine === point.room || mine === app.selectedRoom));
+    if (show && compact) { const close = near(ag, root.getWorldPosition(_tmp)); if (!wait && !asked && !close) show = false; }
+    if (show && walk && ag.brk) { root.getWorldPosition(_tmp); show = _tmp.distanceTo(eye) < 18; }
     if (show && !ag.brk && ag.data.kind === "bot" && ag.data.status === "idle") {
       root.getWorldPosition(_tmp);
-      show = _tmp.distanceTo(camPos) < (walk ? 14 : 30);
+      show = asked && compact || _tmp.distanceTo(eye) < (walk ? 14 : 30);
     }
     if (!show) { ag.pill.style.display = "none"; if (ag.leader) ag.leader.style.display = "none"; continue; }
     const pose = poseOf(ag);
@@ -719,17 +750,17 @@ function layoutLabels(snap = false) {
     if (!p.ok) { ag.pill.style.display = "none"; if (ag.leader) ag.leader.style.display = "none"; continue; }
     ag.pill.style.display = "";
     if (!ag.pillW) { ag.pillW = ag.pill.offsetWidth; ag.pillH = ag.pill.offsetHeight; }
-    list.push({ ag, ax: p.x, ay: p.y, w: ag.pillW, h: ag.pillH, depth: _v.z });
+    list.push({ ag, ax: p.x, ay: p.y, w: ag.pillW, h: ag.pillH, wait, asked });
   }
   // place the closest (low on screen) first; on a collision look for the nearest free spot
   // (a bit sideways or up first), never under the recording badge or the floor buttons
-  list.sort((a, b) => b.ay - a.ay || a.ax - b.ax);
+  list.sort((a, b) => b.asked - a.asked || b.ay - a.ay || a.ax - b.ax);
   const G = 4;
   const topMin = app.mode === "replay" ? 128 : 64;
   const blocked = [...panels, ...board];
   const free = (x, y, w, hh) => !placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + G && Math.abs(p.y - y) < (p.h + hh) / 2 + G)
     && !blocked.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 && Math.abs(p.y - y) < (p.h + hh) / 2);
-  for (const it of list) {
+  const layPill = (it) => {
     const clampX = (x) => Math.min(w - it.w / 2 - 8, Math.max(it.w / 2 + 8, x));
     const y0 = it.ay - it.h / 2 - 9;
     let best = null;
@@ -740,7 +771,7 @@ function layoutLabels(snap = false) {
       best = cands.find((c) => free(c.x, c.y, it.w, it.h)) || null;
     }
     // too crowded in the overview: the room label already counts them, so rather leave out than stack
-    if (!best && compact && it.ag.id !== app.selected) { it.ag.pill.style.display = "none"; if (it.ag.leader) it.ag.leader.style.display = "none"; it.ag.pp = null; continue; }
+    if (!best && compact && !it.wait && !it.asked) { it.ag.pill.style.display = "none"; if (it.ag.leader) it.ag.leader.style.display = "none"; it.ag.pp = null; return; }
     if (!best) best = { x: clampX(it.ax), y: Math.max(topMin + it.h / 2, y0) };
     const { x, y } = best;
     placed.push({ x, y, w: it.w, h: it.h });
@@ -754,7 +785,14 @@ function layoutLabels(snap = false) {
     if (!ag.leader) { ag.leader = document.createElementNS("http://www.w3.org/2000/svg", "path"); ag.leader.setAttribute("class", "leader"); leadersEl.appendChild(ag.leader); }
     ag.leader.style.display = shifted ? "" : "none";
     if (shifted) ag.leader.setAttribute("d", `M${ag.pp.x.toFixed(1)} ${(ag.pp.y + it.h / 2).toFixed(1)}L${it.ax.toFixed(1)} ${(it.ay - 2).toFixed(1)}`);
-  }
+  };
+  if (compact) {
+    roomLabels.filter(isPointed).forEach(layRoom);
+    list.filter((it) => it.wait).forEach(layPill);
+    roomLabels.filter((L) => L.R && !isPointed(L)).forEach(layRoom);
+    roomLabels.filter((L) => !L.R && !isPointed(L)).forEach(layRoom);
+    list.filter((it) => !it.wait).forEach(layPill);
+  } else { roomLabels.forEach(layRoom); list.forEach(layPill); }
 }
 const _tmp = new THREE.Vector3();
 
@@ -862,7 +900,8 @@ function framing() {
   if (V.floor === "all") {
     if (V.roof) return { target: new THREE.Vector3(8.5, 8.4 + (n - 3) * FH / 2, 1), dist: 92 + (n - 3) * 7 };
     const s = fullShot(floorTargets()), pad = viewPad();
-    return { target: s.p, dist: shotDist(s, Math.max(0.6, (stage.clientWidth - pad) / stage.clientHeight)) };
+    homeDist = shotDist(s, Math.max(0.6, (stage.clientWidth - pad) / stage.clientHeight));
+    return { target: s.p, dist: homeDist };
   }
   if (V.floor === 0) return { target: new THREE.Vector3(10.5, 0.4, 5), dist: 66 };
   return { target: new THREE.Vector3(0, V.floor * FH + 0.6, 0.4), dist: 42 };
@@ -1042,7 +1081,7 @@ function pickAt(cx, cy) {
   if (hitsA.length && (!hitsR.length || hitsA[0].distance < hitsR[0].distance + 0.6)) return { type: "agent", id: hitsA[0].object.userData.agentId, point: hitsA[0].point };
   if (hitsR.length) {
     const o = hitsR[0].object;
-    return { type: o.userData.pick, id: o.userData.roomId, zone: o.userData.zone, point: hitsR[0].point, object: o };
+    return { type: o.userData.pick, id: o.userData.roomId, zone: o.userData.zone, floor: o.userData.floor, point: hitsR[0].point, object: o };
   }
   return null;
 }
@@ -1102,12 +1141,22 @@ function hoverAt(x, y) {
   const now = performance.now();
   if (now - hoverT < 60) return;
   hoverT = now;
-  if (app.tour) { cv.style.cursor = "default"; return; }
+  if (app.tour) { cv.style.cursor = "default"; pointAt({}); return; }
   const hit = pickAt(x, y);
   const clickable = hit && (hit.type === "agent" || hit.type === "score" || hit.type === "leave" || (hit.type === "room" && hit.id));
   cv.style.cursor = clickable ? "pointer" : app.view.cam === "walk" ? (hit ? "crosshair" : "grab") : "grab";
   for (const ag of app.agents.values()) ag.pill?.classList.toggle("hover", hit?.type === "agent" && hit.id === ag.id);
+  const r = cv.getBoundingClientRect();
+  pointAt({ x: x - r.left, y: y - r.top, ...(hit?.type === "agent" ? pointAgent(app.agents.get(hit.id)) : hit ? { room: hit.id ?? null, floor: hit.floor ?? null, zone: hit.zone ?? null } : {}) });
 }
+// pointing at a label, a row of the list or a floor button counts as well; anywhere else outside the picture points at nothing
+for (const type of ["pointerover", "focusin"]) document.addEventListener(type, (e) => {
+  if (e.target === cv || down) return;
+  const el = e.target.closest?.(".p3, .rl, [data-agent], [data-room], #floorBar [data-floor]"), L = el?._label, d = el?.dataset;
+  pointAt(app.tour || !el ? {} : el._ag ? pointAgent(el._ag) : L ? { label: L, room: L.R?.room?.id ?? null, floor: L.R ? L.floor : null }
+    : d.agent ? pointAgent(app.agents.get(d.agent)) : d.room ? { room: d.room, floor: roomGeom(d.room)?.floor ?? null } : d.floor && d.floor !== "all" ? { floor: +d.floor } : {});
+});
+document.documentElement.addEventListener("pointerleave", () => pointAt({}));
 
 // ------------------------------------------------------------------ main loop
 // On the way between floors: step in, ride and step out, or take the stairs.
