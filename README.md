@@ -69,6 +69,7 @@ Work that goes quiet is easy to forget. A project you worked on today stays in t
 - **Come back** reopens the last conversation: Claude Code in a new Terminal window, Codex in its own app, cloud work in your browser. If the conversation no longer exists, you get a new one in the same folder with a question ready to paste. Nothing is sent by itself. For Claude Code and Codex this only works on a Mac.
 - **Finished** takes a project off the list. If work comes in after that, it returns by itself. Nothing is deleted.
 - **Add your own** is for a conversation the office cannot see, such as a project in the Claude or ChatGPT app. Give it a name and paste the link. Links to claude.ai, chatgpt.com, grok.com and meta.ai are accepted.
+- **Search** above the list of agents finds these projects too, in a block of their own below the active ones.
 - The list also says how many files in a project have not been committed yet, or that this is unknown.
 
 ![The list of projects on leave, with invented projects](docs/images/leave.jpg)

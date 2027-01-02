@@ -1,6 +1,7 @@
 // Agents Office · On leave and on holiday: every project you have not touched for a while, in one place.
 // Come back only opens the conversation; you give the instruction. The browser never sends a path, only an id.
 import { t, tn, esc, LOCALE, TZ } from "./i18n.js";
+import { awayLabel, matches } from "./list.js";
 
 const PROV = { claude: "Claude", codex: "Codex" };
 const how = (h) => h === "resume" ? t("Opens this conversation in the Terminal") : h === "codex" ? t("Opens this conversation in the Codex app") : h === "cloud" ? t("Opens the cloud session in your browser")
@@ -11,9 +12,10 @@ function silent(now, last) {
 }
 const when = (s) => new Date(s * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone: TZ });
 const who = (x) => x.cloud ? t("{app} in the cloud", { app: PROV[x.kind] }) : PROV[x.kind];
+const whom = (r) => [...new Set((r.sessions || []).map(who))].join(", ");
 
-export function createLeave(root, { call, shown, isMasked }) {
-  let raw = null, open = false, find = "", busy = false;
+export function createLeave(root, { call, shown, isMasked, changed = () => {} }) {
+  let raw = null, open = false, find = "", busy = false, asked = 0;
   const more = new Set(), wide = new Set(), said = new Map();      // unfolded projects, unfolded groups, answer per row
   root.innerHTML = `<div class="ov-panel lv-panel" role="dialog" aria-modal="true" aria-label="${esc(t("On leave and on holiday"))}"><header><div><b>${esc(t("On leave and on holiday"))}</b><span class="lv-sub"></span></div><input class="lv-find" type="search" placeholder="${esc(t("Find a project"))}" aria-label="${esc(t("Find a project"))}" autocomplete="off" spellcheck="false"><button class="icon-btn ov-close" aria-label="${esc(t("Close"))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header><div class="ov-body"></div></div>`;
   const body = root.querySelector(".ov-body"), sub = root.querySelector(".lv-sub"), input = root.querySelector(".lv-find");
@@ -25,7 +27,7 @@ export function createLeave(root, { call, shown, isMasked }) {
   const mark = (id, done) => isMasked() ? "" : `<button class="lv-btn" data-${done ? "undo" : "done"}="${esc(id)}">${esc(done ? t("Put back") : t("Finished"))}</button>`;
 
   function row(r, now, twin) {
-    const s = r.sessions[0], names = [...new Set(r.sessions.map(who))].join(", ");
+    const s = r.sessions[0], names = whom(r);
     const tags = [r.stopped && t("stopped in the middle of the work"), r.dirty && tn(r.dirty, "{n} change not committed yet", "{n} changes not committed yet")].filter(Boolean).map((x) => `<em>${esc(x)}</em>`).join("")
       + (r.missing && r.how !== "cloud" ? `<em class="gone">${esc(t("project folder is gone, coming back is not possible"))}</em>` : !r.missing && r.how === "new" && !isMasked() ? `<em class="gone">${esc(t("old conversation is gone, starts again"))}</em>` : "");
     const list = more.has(r.id) ? `<ul>${r.sessions.map((x) => `<li><span>${esc([t("{who}, last on {date}", { who: who(x), date: when(x.last) }), x.stopped && t("stopped in the middle of the work"), x.gone && t("conversation is gone")].filter(Boolean).join(", "))}</span>${x.gone || x === s ? "" : back(r.id, x.how, x.link, t("Open"), x.id)}</li>`).join("")}${r.sessions_total > r.sessions.length ? `<li class="rest">${esc(tn(r.sessions_total - r.sessions.length, "and {n} older conversation", "and {n} older conversations"))}</li>` : ""}${isMasked() ? "" : `<li class="rest">${esc(r.path)}</li>`}</ul>` : "";
@@ -41,7 +43,7 @@ export function createLeave(root, { call, shown, isMasked }) {
     if (!open) return;
     const d = raw && shown(raw);
     if (!d) { body.innerHTML = `<p class="ov-load">${esc(busy ? t("Fetching the list…") : t("Fetching failed. Is the office still running?"))}</p>`; sub.textContent = ""; return; }
-    const y = body.scrollTop, hit = (x) => x.name.toLowerCase().includes(find), R = d.rows.filter(hit), L = d.links.filter(hit);
+    const y = body.scrollTop, hit = (x) => !find || matches(find, x.name, whom(x), awayLabel(x.status)), R = d.rows.filter(hit), L = d.links.filter(hit);
     const of = (s) => R.filter((r) => r.status === s), names = d.rows.map((r) => r.name.toLowerCase()), item = (r) => row(r, d.now, names.filter((n) => n === r.name.toLowerCase()).length > 1), all = (s) => d.rows.filter((r) => r.status === s).length;
     sub.textContent = t("{leave} on leave, {holiday} on holiday, {here} in the office now", { leave: all("leave"), holiday: all("holiday"), here: d.present });
     const done = [...of("done").map((r) => [r, item]), ...L.filter((l) => l.status === "done").map((l) => [l, own])];
@@ -61,14 +63,23 @@ export function createLeave(root, { call, shown, isMasked }) {
     body.scrollTop = y;
   }
   async function load(change = {}) {
-    busy = true;
+    busy = true; asked = Date.now();
     const d = await call("/api/leave", change);
     busy = false;
     if (d?.rows) raw = d; else if (!raw || !Object.keys(change).length) raw = null;
-    render();
+    render(); changed();
     return d;
   }
-  const show = (on) => { open = on; root.classList.toggle("hidden", !on); if (on) { said.clear(); render(); body.scrollTop = 0; load(); input.focus(); } else { find = input.value = ""; } };
+  // for the search field of the list with active agents: what is not in the office, fetched again at most once a minute
+  const look = () => { if (!busy && Date.now() - asked > 60000) load(); };
+  const ORDER = ["just", "leave", "holiday", "own", "done", "auto"];
+  function away() {
+    const d = raw && shown(raw);
+    if (!d) return { state: busy ? "busy" : asked ? "failed" : "", rows: [] };
+    return { state: d.ready ? "ok" : "counting", rows: [...d.rows.map((r) => ({ id: r.id, name: r.name, who: whom(r), status: r.status, quiet: silent(d.now, r.last), last: r.last })),
+      ...d.links.map((l) => ({ id: l.id, name: l.name, who: "", status: l.status, quiet: "", last: l.last }))].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || b.last - a.last) };
+  }
+  const show = (on, text = "") => { open = on; root.classList.toggle("hidden", !on); if (on) { said.clear(); input.value = text; find = text.trim().toLowerCase(); render(); body.scrollTop = 0; load(); input.focus(); } else { find = input.value = ""; } };
 
   root.addEventListener("click", async (e) => {
     if (e.target === root || e.target.closest(".ov-close")) return show(false);
@@ -91,5 +102,5 @@ export function createLeave(root, { call, shown, isMasked }) {
   });
   input.addEventListener("input", () => { find = input.value.trim().toLowerCase(); render(); });
   window.addEventListener("focus", () => { if (open && !root.querySelector(".lv-add input:not(:placeholder-shown)")) load(); });
-  return { show, isOpen: () => open, render };
+  return { look, away, show, isOpen: () => open, render };
 }

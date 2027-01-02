@@ -4,6 +4,7 @@
 
 **New**
 
+- A search field above the list of agents and projects, also in the separate window. It searches by project name, Claude, Codex or cloud. Projects on leave and on holiday show in a block of their own below the active ones; a click opens the project under On leave. Their list is only fetched once you search. Turning on privacy mode empties the field.
 - After sunset the light in a room says what happens there: warm where an agent works, amber around an agent that waits for you, dim when nobody works. It uses the same status as the list on the right and is in the legend.
 - Morning, day, evening and night each have a light of their own. Outside gets darker at night, and glass no longer reflects a daylight sky in the evening.
 - Furniture and walls stand on the floor: a soft contact shadow, worked out once when a floor is built. It costs no extra draw calls.

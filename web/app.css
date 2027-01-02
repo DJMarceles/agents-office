@@ -501,6 +501,10 @@ body.replay .top-btn { display: none; }
 .pop-btn { white-space: nowrap; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--slate-300); font: 600 12px var(--font); cursor: pointer; padding: 6px 8px; border-radius: 8px; }
 .pop-btn:hover { color: #fff; background: rgba(148,163,184,.14); }
 .pop-btn svg { width: 14px; height: 14px; }
+.find { display: block; width: calc(100% - 24px); margin: 0 12px 8px; padding: 8px 11px; border-radius: 10px; border: 1px solid rgba(148,163,184,.35); background: var(--slate-800); color: var(--slate-100); font: 500 13px var(--font); flex: none; }
+.find::placeholder { color: var(--slate-400); } .find:focus { border-color: var(--accent); outline: 2px solid rgba(var(--accent-rgb),.35); }
+.ag.away { border-top: 1px solid rgba(148,163,184,.2); padding-top: 4px; } .ag.away .dot { background: var(--slate-400); box-shadow: none; } .ar.more { color: var(--slate-300); font-size: 12.5px; font-weight: 600; }
+body.pop .find { width: 100%; margin: 10px 0 0; }
 .ag { margin-bottom: 12px; }
 .ag h4 { display: flex; align-items: center; gap: 9px; margin: 8px 8px 6px; font-size: 12.5px; font-weight: 700; color: var(--slate-200); }
 .ag h4 span { margin-left: auto; font-size: 15px; font-weight: 750; color: #fff; font-variant-numeric: tabular-nums; }

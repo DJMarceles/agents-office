@@ -40,3 +40,4 @@ a.demo-back { display: inline-flex; align-items: center; white-space: nowrap; te
 .small .rec-badge { height: 38px; font-size: 12.5px; padding: 0 14px 0 12px; white-space: nowrap; }
 .small .rec-sub { display: none; }
 .small .replaybar select { min-width: 0; width: 100%; }
+.small .find { font-size: 16px; }   /* a phone zooms in on a field with smaller letters */

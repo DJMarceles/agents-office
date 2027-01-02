@@ -11,7 +11,7 @@ import { createLeave } from "./js/leave.js";
 import { createOverview, nameField, spaceField, projectChange } from "./js/overview.js";
 import { mask, WORDS } from "./js/mask.js";
 import { lampPower } from "./js/lightplan.js";
-import { listAgents, listData, listHtml } from "./js/list.js";
+import { listAgents, listData, listHtml, matches, awayHtml } from "./js/list.js";
 import { createTour, tourShots, fullShot, shotDist } from "./js/tour.js";
 import { createSky } from "./js/sky.js";
 import { createCharacter } from "./js/characters.js";
@@ -112,7 +112,7 @@ const score = createScoreboard(scene);
 const overview = createOverview($("overview"), {
   save: (path, body) => app.masked ? Promise.resolve(null) : post(path, body).then((d) => d?.stats),
 });
-const leave = createLeave($("leave"), { call: post, shown, isMasked: () => app.masked });
+const leave = createLeave($("leave"), { call: post, shown, isMasked: () => app.masked, changed: () => { if (app.live) renderBoard(app.live); } });
 const labelsEl = $("labels"), leadersEl = $("leaders");
 
 const viewPad = () => document.body.classList.contains("board-open") && !document.body.classList.contains("walking") && $("board").offsetWidth ? $("board").offsetWidth + 18 : 0;
@@ -1391,11 +1391,12 @@ function renderBoard(st) {
     return `<button class="br ${b.active ? "active" : b.waiting ? "waiting" : "idle"}" data-room="${b.room ? esc(b.id) : ""}"><i class="dot s-${b.active ? "active" : b.waiting ? "waiting" : "idle"}"></i><div class="bn"><b>${esc(trunc(b.name, 28))}</b>${lines || ""}${b.room || !(b.active + b.waiting) ? "" : `<small>${esc(tt("no free room, but working"))}</small>`}</div>${b.active + b.waiting ? "" : `<time>${esc(since(b.last_activity))}</time>`}</button>`;
   };
   const sec = (title, list, empty = "") => list.length || empty ? `<div class="bt">${title}<span>${list.length}</span></div>${list.map(row).join("") || `<div class="be">${empty}</div>`}` : "";
-  const B = st.board || [];
-  const html = sec(tt("At work now"), B.filter((b) => b.active), tt("Nothing is running now. Everyone is on a break.")) + sec(tt("Waiting for you"), B.filter((b) => !b.active && b.waiting)) + sec(tt("Last 24 hours"), B.filter((b) => !b.active && !b.waiting).slice(0, 12));
-  const data = listData(st, Object.fromEntries([...app.agents.values()].filter((ag) => ag.brk).map((ag) => [ag.id, `${BREAKS[ag.brk.seat.kind].ico} ${tt(PLACES[ag.brk.seat.area])}`])));
+  const find = $("boardFind").value.trim();
+  const B = (st.board || []).filter((b) => !find || matches(find, b.name, ...b.doing.map((d) => `${d.kind}${d.sub ? " subagent" : ""}${d.place === "cloud" ? " cloud" : ""}`)));
+  const html = sec(tt("At work now"), B.filter((b) => b.active), find ? "" : tt("Nothing is running now. Everyone is on a break.")) + sec(tt("Waiting for you"), B.filter((b) => !b.active && b.waiting)) + sec(tt("Last 24 hours"), B.filter((b) => !b.active && !b.waiting).slice(0, find ? 99 : 12));
+  const data = listData(st, Object.fromEntries([...app.agents.values()].filter((ag) => ag.brk).map((ag) => [ag.id, `${BREAKS[ag.brk.seat.kind].ico} ${tt(PLACES[ag.brk.seat.area])}`])), leave.away());
   app.list_ = data; sendList();
-  const shownHtml = app.tab === "agents" ? listHtml(data, app.selected) + botLinks(st) : html;
+  const shownHtml = app.tab === "agents" ? listHtml(data, app.selected, find) + (find ? "" : botLinks(st)) : html + awayHtml(data, find, B.length);
   if (app.boardHtml === shownHtml) return;
   app.boardHtml = shownHtml; $("boardBody").innerHTML = shownHtml;
 }
@@ -1403,7 +1404,7 @@ const PLACES = { gym: "in the gym", yoga: "in the yoga space", garden: "in the g
 // Separate window: gets the same list (without names in privacy mode) and only sends back who was clicked.
 const wire = new BroadcastChannel("agents-office");
 const sendList = () => { if (app.list_ && app.mode === "live") wire.postMessage({ list: app.list_, selected: app.selected }); };
-wire.onmessage = ({ data }) => { if (data.hello) sendList(); else if (data.focus) focusAgent(data.focus); };
+wire.onmessage = ({ data }) => { if (data.hello) sendList(); else if (data.focus) focusAgent(data.focus); else if (data.look) leave.look(); else if (data.leave) leave.show(true, data.leave); };
 $("popBtn").addEventListener("click", () => window.open("agents.html", "agents-office-list", "width=400,height=780"));
 $("boardTabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab]"); if (!b) return;
@@ -1412,6 +1413,10 @@ $("boardTabs").addEventListener("click", (e) => {
   if (app.live) renderBoard(app.live);
   $("boardBody").scrollTop = 0;
 });
+// The search field is outside the list itself: that is refreshed every two seconds, what you type stays.
+const findBoard = (text) => { if (text != null) $("boardFind").value = text; if ($("boardFind").value.trim()) leave.look(); if (app.live) renderBoard(app.live); $("boardBody").scrollTop = 0; };
+$("boardFind").addEventListener("input", () => findBoard());
+$("boardFind").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.value) { e.preventDefault(); e.stopPropagation(); findBoard(""); } });
 // Muse, Dots and Grok Bot run in their maker's cloud and report through a secret link of their own.
 const BOT_ASK = "Use the Agents Office connector. Call the tool report_status with status busy as soon as you start a task, and again at least every 20 minutes while you are working. Use status waiting when you are waiting for my answer and status done when you are finished. Only send a short project name and the kind of work, never content, file names or names of people.";
 function botLinks(st) {
@@ -1424,6 +1429,7 @@ function botLinks(st) {
 }
 $("boardBody").addEventListener("toggle", (e) => { if (e.target.matches?.("details.bots")) app.botsOpen = e.target.open; }, true);
 $("boardBody").addEventListener("click", async (e) => {
+  const gone = e.target.closest("[data-leave]"); if (gone) return leave.show(true, gone.dataset.leave);
   const row = e.target.closest("[data-agent]");
   if (row) { if (app.selected === row.dataset.agent) openAgent(row.dataset.agent, true); else focusAgent(row.dataset.agent); return; }
   const b = e.target.closest("[data-bot],[data-ask]"); if (!b) return;
@@ -1434,7 +1440,7 @@ $("boardBody").addEventListener("click", async (e) => {
   b.textContent = tt(ok ? "Copied" : "That did not work"); setTimeout(() => { b.textContent = old; }, 1800);
 });
 $("boardBody").addEventListener("click", (e) => { const b = e.target.closest("[data-room]"); if (b?.dataset.room) openRoom(b.dataset.room, true); });
-function setBoard(open) { document.body.classList.toggle("board-open", open); $("boardBtn").classList.toggle("active", open); try { localStorage.setItem("office.list", open ? "1" : "0"); } catch { /* private window */ } resize(); }
+function setBoard(open) { if (!open) findBoard(""); document.body.classList.toggle("board-open", open); $("boardBtn").classList.toggle("active", open); try { localStorage.setItem("office.list", open ? "1" : "0"); } catch { /* private window */ } resize(); }
 $("boardBtn").addEventListener("click", () => setBoard(!document.body.classList.contains("board-open")));
 
 // Presentation: a calm camera tour past what is really happening now (directed in js/tour.js).
@@ -1885,6 +1891,7 @@ const remember = (k, v) => { try { localStorage.setItem(k, v ? "1" : "0"); } cat
 function setPills(on) { app.pills = on; labelsEl.classList.toggle("nopills", !on); leadersEl.classList.toggle("nopills", !on); $("pillBtn").setAttribute("aria-pressed", on); remember("office.pills", on); }
 function setMask(on) {
   app.masked = on; $("maskBtn").setAttribute("aria-pressed", on); document.body.classList.toggle("masked", on); remember("office.mask", on);
+  $("boardFind").value = "";     // a real project name must not stay behind in privacy mode
   app.openMsg = null; app.replay.sessions = []; app.replay.data = null; $("sessionSelect").innerHTML = "";
   leave.render();
   if (!app.raw) return;
