@@ -291,12 +291,16 @@ def make_server(cfg, port=None, host=None) -> ThreadingHTTPServer:
         raise SystemExit(f"Agents Office refuses to listen on {host}: everyone on that network could then read your projects.\n"
                          "Use 127.0.0.1. To show the office to someone else, share your screen in privacy mode.")
     i18n.set_language(cfg.get("language"))
-    builder = StateBuilder(cfg)
-    builder.widget = Widget(cfg, builder)
-    srv = ThreadingHTTPServer((host, cfg.get("port") if port is None else port),
-                              make_handler(cfg, builder))
+    srv = ThreadingHTTPServer((host, cfg.get("port") if port is None else port), None)      # first the port: the count and the widget write files
+    try:
+        builder = StateBuilder(cfg)
+        builder.widget = Widget(cfg, builder)
+        srv.RequestHandlerClass = make_handler(cfg, builder)
+    except BaseException:
+        srv.server_close()
+        raise
     srv.daemon_threads = True
-    builder.widget.run()                                         # only once we have the port
+    builder.widget.run()
     return srv
 
 

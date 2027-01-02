@@ -19,6 +19,7 @@
 
 **Fixed**
 
+- When the port is already in use, the office now stops before it counts or writes anything. Before, the sample mode sometimes left a folder behind.
 - "Walk inside" shows only the labels of the floor you are on. Before, labels of agents on other floors floated through the ceiling and the floor.
 
 ## 0.14.1
